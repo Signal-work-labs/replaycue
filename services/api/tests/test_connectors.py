@@ -261,7 +261,7 @@ def test_vtt_to_text():
 
 def test_ui_is_served():
     res = anon.get("/")
-    assert res.status_code == 200 and "<title>ReplayCue</title>" in res.text
+    assert res.status_code == 200 and "<title>ReplayCue — Self-hosted sales call intelligence</title>" in res.text
     assert "innerHTML" not in res.text  # call data must only be rendered as text
 
 
