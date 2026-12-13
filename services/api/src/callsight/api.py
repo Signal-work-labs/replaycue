@@ -21,7 +21,9 @@ from .deps import require_admin, require_ingest, require_key  # re-exported for 
 from .migrate import migrate
 from .providers.gemini_llm import gemini_embed  # re-exported for test overrides
 from .providers.ollama_llm import ollama_embed  # re-exported for test overrides
-from .routers import analytics, calls, connectors, deals, health, imports, platform as platform_admin, reviews, settings
+from .routers import (
+    analytics, calls, connectors, deals, health, imports, platform as platform_admin, reviews, saved_views, settings,
+)
 
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # about 8 hours of 128 kbps mp3
 MAX_BODY_BYTES = 10 * 1024 * 1024  # every other request; a long call's transcript is well under 1 MB
@@ -115,6 +117,7 @@ app.include_router(health.router)
 app.include_router(calls.router)
 app.include_router(deals.router)
 app.include_router(reviews.router)
+app.include_router(saved_views.router)
 app.include_router(imports.router)
 app.include_router(analytics.router)
 app.include_router(settings.router)

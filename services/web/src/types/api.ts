@@ -1,6 +1,26 @@
 export type CallStatus = "queued" | "processing" | "done" | "failed";
 export type Severity = "high" | "medium" | "low" | "info";
 
+export interface SavedViewFilters {
+  query: string;
+  status: CallStatus | "";
+  meaning: boolean;
+  source: string;
+  rep: string;
+  fromDate: string;
+  toDate: string;
+  severity: Severity | "";
+  tracker: string;
+}
+
+export interface SharedSavedView {
+  id: string;
+  name: string;
+  filters: SavedViewFilters;
+  created_by: string;
+  created_at: string;
+}
+
 export interface HealthResponse {
   status: string;
   version: string;

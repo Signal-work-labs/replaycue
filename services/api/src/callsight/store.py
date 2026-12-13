@@ -125,6 +125,43 @@ def audit(
         )
 
 
+def list_workspace_saved_views(conn: psycopg.Connection, org_id: UUID) -> list[dict[str, Any]]:
+    """List call views shared with one workspace."""
+    return conn.execute(
+        "SELECT id, name, filters, created_by, created_at FROM workspace_saved_views"
+        " WHERE org_id = %s ORDER BY lower(name), id",
+        (org_id,),
+    ).fetchall()
+
+
+def create_workspace_saved_view(
+    conn: psycopg.Connection, org_id: UUID, name: str, filters: dict[str, Any], actor: str,
+) -> dict[str, Any] | None:
+    """Create an org-scoped saved view; return None when its name is already in use."""
+    with conn.transaction():
+        row = conn.execute(
+            "INSERT INTO workspace_saved_views (org_id, name, filters, created_by)"
+            " VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING"
+            " RETURNING id, name, filters, created_by, created_at",
+            (org_id, name, Jsonb(filters), actor),
+        ).fetchone()
+        if row:
+            audit(conn, org_id, actor, "saved_view.create", str(row["id"]), {"name": name})
+    return row
+
+
+def delete_workspace_saved_view(conn: psycopg.Connection, org_id: UUID, view_id: UUID, actor: str) -> str | None:
+    """Delete one view from this workspace and record the action."""
+    with conn.transaction():
+        row = conn.execute(
+            "DELETE FROM workspace_saved_views WHERE id = %s AND org_id = %s RETURNING name",
+            (view_id, org_id),
+        ).fetchone()
+        if row:
+            audit(conn, org_id, actor, "saved_view.delete", str(view_id), {"name": row["name"]})
+    return row["name"] if row else None
+
+
 def record_connector_import_rejection(
     conn: psycopg.Connection, org_id: UUID, source: str, failure_code: str,
 ) -> None:

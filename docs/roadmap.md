@@ -13,9 +13,9 @@ The market scan found two useful comparison groups:
 
 ## What exists today
 
-ReplayCue already supports call imports and audio processing, transcript search, evidence-linked findings, review assignments and completion, comments and playable clip links, fixed scorecard criteria with adjustable weights, trackers, trends, deals, and HubSpot/Zoom/Google Meet connectors. Authentication is invite-only Google sign-in, with workspace roles and audit logging.
+ReplayCue already supports call imports and audio processing, transcript search, evidence-linked findings, review assignments and completion, personal and workspace-shared call views, comments and playable clip links, fixed scorecard criteria with adjustable weights, trackers, trends, deals, and HubSpot/Zoom/Google Meet connectors. Authentication is invite-only Google sign-in, with workspace roles and audit logging.
 
-Important limits: most analysis quality measurements use synthetic calls; the three external connectors have not been verified against live accounts; the current release has one custom workspace playbook, while call-type and deal-stage assignment remain open; clips are links rather than managed collections; and Q&A across calls is not available. Workspace-shared saved views remain on an unmerged branch.
+Important limits: most analysis quality measurements use synthetic calls; the three external connectors have not been verified against live accounts; the current release has one custom workspace playbook, while call-type and deal-stage assignment remain open; clips are links rather than managed collections; and Q&A across calls is not available.
 
 ## Roadmap
 

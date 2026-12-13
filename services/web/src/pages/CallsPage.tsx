@@ -310,6 +310,8 @@ export function CallsPage() {
               fromDate: effectiveMeaning ? "" : fromDate, toDate: effectiveMeaning ? "" : toDate,
               severity: effectiveMeaning ? "" : severityFilter, tracker: effectiveMeaning ? "" : trackerFilter }}
             canSearchMeaning={me.semantic_search}
+            canManageShared={me.admin}
+            onAuthError={handleAuthError}
             onApply={(filters) => {
               setQuery(filters.query);
               setDebouncedQuery(filters.query);

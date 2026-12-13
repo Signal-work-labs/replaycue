@@ -30,6 +30,8 @@ import type {
   ReviewUpdate,
   ReviewView,
   SearchResponse,
+  SharedSavedView,
+  SavedViewFilters,
   ScorecardSettings,
   TrackerConfig,
   TrendsResponse,
@@ -92,6 +94,18 @@ export const api = {
     if (params.tracker) search.set("tracker", params.tracker);
     return apiFetch<CallSummary[]>(`/v1/calls?${search.toString()}`);
   },
+
+  sharedSavedViews: () => apiFetch<SharedSavedView[]>("/v1/saved-views"),
+
+  createSharedSavedView: (payload: { name: string; filters: SavedViewFilters }) =>
+    apiFetch<SharedSavedView>("/v1/saved-views", {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    }),
+
+  deleteSharedSavedView: (id: string) =>
+    apiFetch<void>("/v1/saved-views/" + encodeURIComponent(id), { method: "DELETE" }),
 
   imports: (status: CallStatus | "", limit: number, offset: number) => {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });

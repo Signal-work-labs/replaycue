@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -75,6 +76,37 @@ class ScorecardUpdate(BaseModel):
         if weights is not None and (weights.keys() != DEFAULT_WEIGHTS.keys() or sum(weights.values()) != 100):
             raise ValueError("Supply every criterion and make the weights add up to 100")
         return weights
+
+
+class SavedViewFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: Annotated[str, Field(max_length=240)] = ""
+    status: Literal["", "done", "queued", "processing", "failed"] = ""
+    meaning: bool = False
+    source: Annotated[str, Field(max_length=40)] = ""
+    rep: Annotated[str, Field(max_length=200)] = ""
+    fromDate: Annotated[str, Field(max_length=10)] = ""
+    toDate: Annotated[str, Field(max_length=10)] = ""
+    severity: Literal["", "high", "medium", "low", "info"] = ""
+    tracker: Annotated[str, Field(max_length=80)] = ""
+
+    @field_validator("fromDate", "toDate")
+    @classmethod
+    def validate_filter_date(cls, value: str) -> str:
+        if value:
+            try:
+                date.fromisoformat(value)
+            except ValueError as exc:
+                raise ValueError("Dates must use YYYY-MM-DD format") from exc
+        return value
+
+
+class SharedSavedViewCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    filters: SavedViewFilters
 
 
 class PlaybookCriterion(BaseModel):
