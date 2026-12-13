@@ -18,6 +18,7 @@ describe("ReplayCue React UI", () => {
   });
 
   it("offers Google sign-in for invited workspace accounts", async () => {
+    window.location.hash = "#/signin";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url === "/health") return jsonResponse({ status: "ok", version: "0.7.0" });

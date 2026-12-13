@@ -8,6 +8,7 @@ import { CallsPage } from "./pages/CallsPage";
 import { DealDetailPage } from "./pages/DealDetailPage";
 import { DealsPage } from "./pages/DealsPage";
 import { ImportsPage } from "./pages/ImportsPage";
+import { LandingPage } from "./pages/LandingPage";
 import { EmailLinkPage } from "./pages/EmailLinkPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PlatformAdminPage } from "./pages/PlatformAdminPage";
@@ -41,11 +42,7 @@ export function AppRoutes() {
         <Route path="/platform" element={<RequirePlatformAdmin><PlatformAdminPage /></RequirePlatformAdmin>} />
         <Route
           path="/"
-          element={
-            <RequireAuth>
-              <CallsPage />
-            </RequireAuth>
-          }
+          element={<HomePage />}
         />
         <Route path="/overview" element={<RequireAuth><OverviewPage /></RequireAuth>} />
         <Route path="/reviews" element={<RequireAuth><ReviewInboxPage /></RequireAuth>} />
@@ -109,6 +106,14 @@ export function AppRoutes() {
       </Routes>
     </Layout>
   );
+}
+
+function HomePage() {
+  const { me, loading } = useAuth();
+  if (loading) return <LandingPage />;
+  if (!me) return <LandingPage />;
+  if (me.super_admin) return <Navigate to="/platform" replace />;
+  return <CallsPage />;
 }
 
 export default function App() {

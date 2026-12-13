@@ -141,6 +141,22 @@ if _assets_dir.is_dir():
     app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
 
 
+@app.get("/robots.txt", include_in_schema=False)
+def robots() -> FileResponse:
+    path = _static_dir() / "robots.txt"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Robots file not found")
+    return FileResponse(path, media_type="text/plain")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap() -> FileResponse:
+    path = _static_dir() / "sitemap.xml"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Sitemap not found")
+    return FileResponse(path, media_type="application/xml")
+
+
 @app.get("/", include_in_schema=False)
 def ui() -> FileResponse:
     index = _static_dir() / "index.html"
