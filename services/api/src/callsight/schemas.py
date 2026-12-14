@@ -19,6 +19,7 @@ class AnalyzeRequest(BaseModel):
     call_id: str = "adhoc"
     transcript: str = Field(description="Plain text, one turn per line: '[mm:ss] Speaker: text'")
     competitors: list[str] = Field(default_factory=list)
+    deal_stage: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = None
 
 
 class ConnectorSecret(BaseModel):
@@ -133,6 +134,10 @@ class PlaybookUpdate(BaseModel):
         if sum(item.weight for item in criteria) != 100:
             raise ValueError("Playbook criterion weights must add up to 100")
         return criteria
+
+
+class StagePlaybookUpdate(PlaybookUpdate):
+    stage: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
 class PlaybookPreviewRequest(PlaybookUpdate):

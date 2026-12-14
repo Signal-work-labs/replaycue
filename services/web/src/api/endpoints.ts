@@ -20,6 +20,7 @@ import type {
   HealthResponse,
   OrgSettings,
   PlaybookSettings,
+  StagePlaybookSettings,
   PlaybookPreview,
   PlaybookReview,
   PlaybookReviewUpdate,
@@ -219,6 +220,18 @@ export const api = {
     }),
 
   getPlaybook: () => apiFetch<PlaybookSettings | null>("/v1/settings/playbook"),
+
+  getStagePlaybooks: () => apiFetch<StagePlaybookSettings[]>("/v1/settings/playbook/stages"),
+
+  updateStagePlaybook: (payload: Pick<StagePlaybookSettings, "stage" | "name" | "criteria">) =>
+    apiFetch<StagePlaybookSettings>("/v1/settings/playbook/stages", {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload),
+    }),
+
+  deleteStagePlaybook: (stage: string) =>
+    apiFetch<void>(`/v1/settings/playbook/stages?${new URLSearchParams({ stage }).toString()}`, { method: "DELETE" }),
 
   updatePlaybook: (payload: Pick<PlaybookSettings, "name" | "criteria">) =>
     apiFetch<PlaybookSettings>("/v1/settings/playbook", {

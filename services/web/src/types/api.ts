@@ -131,6 +131,10 @@ export interface PlaybookSettings {
   criteria: PlaybookCriterionConfig[];
 }
 
+export interface StagePlaybookSettings extends PlaybookSettings {
+  stage: string;
+}
+
 export interface PlaybookEvaluation {
   name: string;
   version: number;
