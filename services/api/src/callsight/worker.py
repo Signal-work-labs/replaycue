@@ -63,7 +63,8 @@ def process_one(settings: Settings, asr) -> bool:
         transcript, rep = name_speakers(transcript, job.get("speaker_names"), job.get("rep_speaker"))
         with store.connect(settings.database_url) as conn:
             competitors = store.org_competitors(conn, job["org_id"])
-            call_settings = auth.settings_for_org(conn, job["org_id"], settings)
+            deal_stage = store.call_deal_stage(conn, job["org_id"], call_id)
+            call_settings = auth.settings_for_org(conn, job["org_id"], settings, deal_stage)
         report = analyze_transcript(transcript, settings=call_settings, extra_competitors=competitors, rep_speaker=rep)
         with store.connect(settings.database_url) as conn:
             completed = store.complete_job(conn, call_id, claimed_at, transcript, report, rep)

@@ -59,7 +59,7 @@ def analyze_call(request: AnalyzeRequest, http: Request) -> dict:
     if principal is not None:
         with store.connect(settings.database_url) as conn:
             competitors += store.org_competitors(conn, principal.org_id)
-            settings = auth.settings_for_org(conn, principal.org_id, settings)
+            settings = auth.settings_for_org(conn, principal.org_id, settings, request.deal_stage)
     try:
         transcript, report = analyze_text_with_transcript(
             request.transcript, call_id=request.call_id, settings=settings, extra_competitors=competitors
@@ -355,7 +355,8 @@ def _reanalyze(call_id: UUID, principal: Principal, update: SpeakerUpdate | None
     with store.connect(db_url) as conn:
         loaded = store.load_transcript(conn, principal.org_id, call_id)
         competitors = store.org_competitors(conn, principal.org_id)
-        settings = auth.settings_for_org(conn, principal.org_id, settings)
+        deal_stage = store.call_deal_stage(conn, principal.org_id, call_id)
+        settings = auth.settings_for_org(conn, principal.org_id, settings, deal_stage)
     if loaded is None:
         raise HTTPException(status_code=404, detail="Call not found")
     transcript, row = loaded
@@ -392,12 +393,13 @@ def _drain_reanalysis(org_id: UUID) -> None:
         with store.connect(settings.database_url) as conn:
             call_id = store.claim_reanalysis(conn, org_id)
             competitors = store.org_competitors(conn, org_id)
-            org_settings = auth.settings_for_org(conn, org_id, settings)
         if call_id is None:
             return
         try:
             with store.connect(settings.database_url) as conn:
                 loaded = store.load_transcript(conn, org_id, call_id)
+                deal_stage = store.call_deal_stage(conn, org_id, call_id)
+                org_settings = auth.settings_for_org(conn, org_id, settings, deal_stage)
             if loaded is None or loaded[1]["status"] != "done":
                 continue  # deleted or no longer finished since it was marked
             transcript, row = loaded

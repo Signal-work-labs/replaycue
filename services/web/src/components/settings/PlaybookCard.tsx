@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/endpoints";
 import { useAuth } from "../../context/AuthContext";
-import type { PlaybookCriterionConfig, PlaybookEvaluation, PlaybookSettings } from "../../types/api";
+import type { PlaybookCriterionConfig, PlaybookEvaluation, PlaybookSettings, StagePlaybookSettings } from "../../types/api";
 
 type DraftCriterion = Omit<PlaybookCriterionConfig, "weight"> & { weight: string };
 
@@ -24,6 +24,9 @@ function asDraft(playbook: PlaybookSettings): DraftCriterion[] {
 export function PlaybookCard() {
   const { me, handleAuthError } = useAuth();
   const [saved, setSaved] = useState<PlaybookSettings | null>(null);
+  const [stagePlaybooks, setStagePlaybooks] = useState<StagePlaybookSettings[]>([]);
+  const [dealStages, setDealStages] = useState<string[]>([]);
+  const [scope, setScope] = useState("");
   const [name, setName] = useState("Sales discovery");
   const [criteria, setCriteria] = useState<DraftCriterion[]>(starterCriteria);
   const [busy, setBusy] = useState(false);
@@ -38,9 +41,11 @@ export function PlaybookCard() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.getPlaybook(), api.listCalls({ status: "done", limit: 50 })]).then(([result, recentCalls]) => {
+    Promise.all([api.getPlaybook(), api.getStagePlaybooks(), api.listDeals(), api.listCalls({ status: "done", limit: 50 })]).then(([result, stages, deals, recentCalls]) => {
       if (!active) return;
       setSaved(result);
+      setStagePlaybooks(stages);
+      setDealStages([...new Set(deals.map((deal) => deal.stage?.trim()).filter((stage): stage is string => Boolean(stage)))].sort());
       if (result) {
         setName(result.name);
         setCriteria(asDraft(result));
@@ -55,13 +60,30 @@ export function PlaybookCard() {
     return () => { active = false; };
   }, [handleAuthError]);
 
+  const selectedStage = scope || null;
+  const activeSaved = selectedStage
+    ? stagePlaybooks.find((playbook) => playbook.stage.toLocaleLowerCase() === selectedStage.toLocaleLowerCase()) ?? null
+    : saved;
+
+  function selectScope(value: string) {
+    setScope(value);
+    const next = value
+      ? stagePlaybooks.find((playbook) => playbook.stage.toLocaleLowerCase() === value.toLocaleLowerCase())
+      : saved;
+    setName(next?.name ?? (value ? `${value} sales` : "Sales discovery"));
+    setCriteria(next ? asDraft(next) : starterCriteria());
+    setMessage("");
+    setError("");
+    setPreview(null);
+  }
+
   const total = criteria.reduce((sum, criterion) => sum + (Number(criterion.weight) || 0), 0);
   const uniqueKeys = new Set(criteria.map(({ key }) => key)).size === criteria.length;
   const valid = name.trim().length > 0 && criteria.length > 0 && criteria.length <= 12 && uniqueKeys
     && total === 100 && criteria.every((criterion) => criterion.label.trim().length > 0
       && criterion.guidance.trim().length >= 10 && /^\d+$/.test(criterion.weight)
       && Number(criterion.weight) >= 1 && Number(criterion.weight) <= 100);
-  const changed = !saved || saved.name !== name.trim() || JSON.stringify(asDraft(saved)) !== JSON.stringify(criteria);
+  const changed = !activeSaved || activeSaved.name !== name.trim() || JSON.stringify(asDraft(activeSaved)) !== JSON.stringify(criteria);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,14 +94,21 @@ export function PlaybookCard() {
     setPreview(null);
     setPreviewError("");
     try {
-      const updated = await api.updatePlaybook({
+      const payload = {
         name: name.trim(),
         criteria: criteria.map((criterion) => ({ ...criterion, label: criterion.label.trim(), guidance: criterion.guidance.trim(), weight: Number(criterion.weight) })),
-      });
-      setSaved(updated);
+      };
+      const updated = selectedStage
+        ? await api.updateStagePlaybook({ ...payload, stage: selectedStage })
+        : await api.updatePlaybook(payload);
+      if (selectedStage) {
+        const stageUpdated = updated as StagePlaybookSettings;
+        setStagePlaybooks((current) => [...current.filter((item) => item.stage.toLocaleLowerCase() !== selectedStage.toLocaleLowerCase()), stageUpdated]);
+      }
+      else setSaved(updated);
       setName(updated.name);
       setCriteria(asDraft(updated));
-      setMessage(`Published version ${updated.version}. Existing calls keep their current result until they are re-analyzed.`);
+      setMessage(`Published ${selectedStage ? `${selectedStage} stage` : "workspace"} version ${updated.version}. Existing calls keep their current result until they are re-analyzed.`);
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Could not publish the playbook.");
     } finally {
@@ -107,16 +136,18 @@ export function PlaybookCard() {
   }
 
   async function remove() {
-    if (!saved || busy || !me?.admin || !window.confirm("Disable this playbook? Existing call results will be kept.")) return;
+    if (!activeSaved || busy || !me?.admin || !window.confirm("Disable this playbook? Existing call results will be kept.")) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      await api.deletePlaybook();
-      setSaved(null);
-      setName("Sales discovery");
+      if (selectedStage) {
+        await api.deleteStagePlaybook(selectedStage);
+        setStagePlaybooks((current) => current.filter((item) => item.stage.toLocaleLowerCase() !== selectedStage.toLocaleLowerCase()));
+      } else setSaved(null);
+      setName(selectedStage ? `${selectedStage} sales` : "Sales discovery");
       setCriteria(starterCriteria());
-      setMessage("Playbook disabled. Existing call results are unchanged.");
+      setMessage("Playbook disabled. Existing call results are unchanged; future analysis will use the workspace playbook when available.");
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Could not disable the playbook.");
     } finally {
@@ -140,8 +171,14 @@ export function PlaybookCard() {
           <h2 id="playbook-title">Team playbook</h2>
           <p className="help">Score each call against your team's sales method. The configured model evaluates the guidance and cites transcript lines.</p>
         </div>
-        {saved && <span className="status st-done">Version {saved.version}</span>}
+        {activeSaved && <span className="status st-done">Version {activeSaved.version}</span>}
       </div>
+      <label htmlFor="playbook-scope">Applies to</label>
+      <select id="playbook-scope" value={scope} disabled={busy} onChange={(event) => selectScope(event.target.value)}>
+        <option value="">All calls (workspace default)</option>
+        {[...new Set([...dealStages, ...stagePlaybooks.map((item) => item.stage)])].map((stage) => <option value={stage} key={stage}>Deal stage: {stage}</option>)}
+      </select>
+      <p className="help">A stage playbook overrides the workspace default for calls linked to a deal at that stage. New stage assignments are available for stages present on your deals.</p>
       <p className="help">A workspace analysis model is required for automatic scoring. Calls are still analyzed when no model is configured; the playbook result will show as not evaluated.</p>
       {me?.admin ? (
         <form onSubmit={(event) => void save(event)}>
@@ -181,8 +218,8 @@ export function PlaybookCard() {
               setCriteria((current) => [...current, { key: keyForNewCriterion(), label: "New criterion", guidance: "Describe the observable behavior and what transcript evidence should support the rating.", weight: "1" }]);
               setMessage("");
             }}>Add criterion</button>
-            <button className="btn primary" type="submit" disabled={busy || !valid || !changed}>{busy ? "Saving…" : saved ? "Publish new version" : "Publish playbook"}</button>
-            {saved && <button className="btn" type="button" disabled={busy} onClick={() => void remove()}>Disable playbook</button>}
+          <button className="btn primary" type="submit" disabled={busy || !valid || !changed}>{busy ? "Saving…" : activeSaved ? "Publish new version" : "Publish playbook"}</button>
+            {activeSaved && <button className="btn" type="button" disabled={busy} onClick={() => void remove()}>Disable playbook</button>}
           </div>
           <section className="playbook-preview" aria-label="Preview playbook">
             <h3>Preview on a recent call</h3>
@@ -206,13 +243,13 @@ export function PlaybookCard() {
             </div>}
           </section>
         </form>
-      ) : saved ? (
+      ) : activeSaved ? (
         <div className="playbook-readonly">
-          <h3>{saved.name}</h3>
-          <p className="meta">Current version {saved.version} · Workspace admins manage this playbook.</p>
-          <ul>{saved.criteria.map((criterion) => <li key={criterion.key}><strong>{criterion.label}</strong> · {criterion.weight} pts<p>{criterion.guidance}</p></li>)}</ul>
+          <h3>{activeSaved.name}</h3>
+          <p className="meta">Current version {activeSaved.version} · Workspace admins manage this playbook.</p>
+          <ul>{activeSaved.criteria.map((criterion) => <li key={criterion.key}><strong>{criterion.label}</strong> · {criterion.weight} pts<p>{criterion.guidance}</p></li>)}</ul>
         </div>
-      ) : <p className="meta">No team playbook is active. A workspace admin can create one here.</p>}
+      ) : <p className="meta">No playbook is active for {selectedStage ? `the ${selectedStage} stage` : "this workspace"}. A workspace admin can create one here.</p>}
       {message && <p className="msg" role="status">{message}</p>}
       {error && <p className="msg error" role="alert">{error}</p>}
     </section>

@@ -1,6 +1,6 @@
 # Team playbooks
 
-Workspace admins can publish one active team playbook from **Settings → Team playbook**. A playbook has a name and 1–12 criteria. Each criterion contains a label, written scoring guidance, and a weight; all weights must add up to 100.
+Workspace admins can publish a workspace default and optional deal-stage playbooks from **Settings → Team playbook**. Choose **All calls (workspace default)** to edit the fallback, or a deal stage to create an override. Stage choices come from stages currently present on workspace deals. A call linked to a deal uses the matching stage playbook; if there is no match, it uses the workspace default. Unlinked calls use the workspace default. A playbook has a name and 1–12 criteria. Each criterion contains a label, written scoring guidance, and a weight; all weights must add up to 100.
 
 ## Scoring behavior
 
@@ -12,7 +12,7 @@ The model provider configured for the workspace receives the playbook criteria a
 
 ## Preview and versions
 
-Use **Preview draft** to evaluate the current, unsaved criteria against a finished call. Preview does not update that call. Publishing creates a new monotonically increasing playbook version. Newly imported and re-analyzed calls use the current version; each call's analysis snapshot records the version, criteria, ratings, and citations used for its latest analysis. Re-analyzing a call replaces its previous analysis snapshot.
+Use **Preview draft** to evaluate the current, unsaved criteria against a finished call. Preview does not update that call. Publishing creates a new monotonically increasing workspace version shared across default and stage playbooks. Newly imported and re-analyzed calls use the current playbook for their deal stage; each call's analysis snapshot records the version, criteria, ratings, and citations used for its latest analysis. Linking a deal or changing its stage does not automatically spend a model call: re-analyze the call to apply the newly matching playbook. Re-analyzing a call replaces its previous analysis snapshot.
 
 Workspace admins can record a manager rating and feedback for each criterion on the call page. That correction is stored separately from the model result, tied to the scored playbook version, and included in the audit log. The displayed total remains the AI score; manager ratings are shown alongside it. Choosing **Use AI rating** removes the manager override. Disabling a playbook stops future evaluations but leaves past results and manager reviews intact.
 

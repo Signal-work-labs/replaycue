@@ -614,6 +614,61 @@ def link_call_to_deal(conn: psycopg.Connection, org_id: UUID, call_id: UUID, dea
     return deal
 
 
+def call_deal_stage(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> str | None:
+    row = conn.execute(
+        "SELECT d.stage FROM calls c JOIN deals d ON d.id = c.deal_id"
+        " WHERE c.org_id = %s AND c.id = %s", (org_id, call_id),
+    ).fetchone()
+    return row["stage"] if row else None
+
+
+def org_stage_playbooks(conn: psycopg.Connection, org_id: UUID) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT stage, playbook, version FROM org_stage_playbooks WHERE org_id = %s ORDER BY stage_key", (org_id,)
+    ).fetchall()
+    return [{**row["playbook"], "stage": row["stage"], "version": row["version"]} for row in rows]
+
+
+def org_stage_playbook(conn: psycopg.Connection, org_id: UUID, stage: str | None) -> dict[str, Any] | None:
+    if not stage or not stage.strip():
+        return None
+    row = conn.execute(
+        "SELECT playbook, version FROM org_stage_playbooks WHERE org_id = %s AND stage_key = lower(btrim(%s))",
+        (org_id, stage),
+    ).fetchone()
+    return {**row["playbook"], "version": row["version"]} if row else None
+
+
+def set_org_stage_playbook(
+    conn: psycopg.Connection, org_id: UUID, stage: str, playbook: dict[str, Any],
+) -> dict[str, Any]:
+    row = conn.execute(
+        "UPDATE orgs SET scorecard_playbook_version = scorecard_playbook_version + 1"
+        " WHERE id = %s RETURNING scorecard_playbook_version", (org_id,),
+    ).fetchone()
+    version = row["scorecard_playbook_version"]
+    conn.execute(
+        "INSERT INTO org_stage_playbooks (org_id, stage_key, stage, playbook, version)"
+        " VALUES (%s, lower(btrim(%s)), btrim(%s), %s, %s)"
+        " ON CONFLICT (org_id, stage_key) DO UPDATE SET stage = EXCLUDED.stage, playbook = EXCLUDED.playbook,"
+        " version = EXCLUDED.version, updated_at = now()",
+        (org_id, stage, stage, Jsonb(playbook), version),
+    )
+    return {**playbook, "stage": stage.strip(), "version": version}
+
+
+def delete_org_stage_playbook(conn: psycopg.Connection, org_id: UUID, stage: str) -> bool:
+    deleted = conn.execute(
+        "DELETE FROM org_stage_playbooks WHERE org_id = %s AND stage_key = lower(btrim(%s)) RETURNING stage_key",
+        (org_id, stage),
+    ).fetchone()
+    if deleted:
+        conn.execute(
+            "UPDATE orgs SET scorecard_playbook_version = scorecard_playbook_version + 1 WHERE id = %s", (org_id,)
+        )
+    return deleted is not None
+
+
 def set_crm_note(conn: psycopg.Connection, call_id: UUID, note_ref: str) -> None:
     with conn.transaction():
         conn.execute("UPDATE calls SET crm_note_ref = %s WHERE id = %s", (note_ref, call_id))

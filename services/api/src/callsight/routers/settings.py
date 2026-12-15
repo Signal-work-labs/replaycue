@@ -14,7 +14,7 @@ from ..providers import gemini_llm
 from ..playbooks import evaluate as evaluate_playbook
 from ..schemas import (
     AdminGrant, GeminiSettingsIn, GeminiSettingsOut, KeyCreate, OrgSettings, PlaybookPreviewRequest,
-    PlaybookUpdate, ScorecardUpdate,
+    PlaybookUpdate, ScorecardUpdate, StagePlaybookUpdate,
 )
 from ..service import build_llm
 
@@ -95,6 +95,37 @@ def delete_playbook(principal: Principal = Depends(require_admin)) -> Response:
     with store.connect(database_url(Settings.from_env())) as conn:
         version = store.clear_org_scorecard_playbook(conn, principal.org_id)
         store.audit(conn, principal.org_id, principal.actor, "settings.playbook_remove", details={"version": version})
+    return Response(status_code=204)
+
+
+@router.get("/settings/playbook/stages")
+def get_stage_playbooks(principal: Principal = Depends(require_workspace)) -> list[dict]:
+    """Return deal-stage playbooks, which take precedence over the workspace default."""
+    with store.connect(database_url(Settings.from_env())) as conn:
+        return store.org_stage_playbooks(conn, principal.org_id)
+
+
+@router.put("/settings/playbook/stages")
+def put_stage_playbook(body: StagePlaybookUpdate, principal: Principal = Depends(require_admin)) -> dict:
+    """Publish a playbook for a deal stage; stage matching ignores case and surrounding spaces."""
+    playbook = {"name": body.name, "criteria": [item.model_dump() for item in body.criteria]}
+    with store.connect(database_url(Settings.from_env())) as conn:
+        saved = store.set_org_stage_playbook(conn, principal.org_id, body.stage, playbook)
+        store.audit(
+            conn, principal.org_id, principal.actor, "settings.stage_playbook",
+            details={"stage": saved["stage"], "name": saved["name"], "version": saved["version"]},
+        )
+    return saved
+
+
+@router.delete("/settings/playbook/stages", status_code=204)
+def delete_stage_playbook(stage: str, principal: Principal = Depends(require_admin)) -> Response:
+    """Remove a stage override. Calls analyzed afterward use the workspace default."""
+    with store.connect(database_url(Settings.from_env())) as conn:
+        deleted = store.delete_org_stage_playbook(conn, principal.org_id, stage)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Stage playbook not found")
+        store.audit(conn, principal.org_id, principal.actor, "settings.stage_playbook_remove", stage)
     return Response(status_code=204)
 
 
