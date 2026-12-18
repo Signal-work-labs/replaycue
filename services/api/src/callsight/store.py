@@ -87,15 +87,16 @@ def create_queued_call(
     conn: psycopg.Connection, org_id: UUID, call_id: UUID, external_id: str, recording_key: str | None = None,
     recording_url: str | None = None, source: str = "audio",
     speaker_names: dict[str, str] | None = None, rep_speaker: str | None = None,
+    source_ref: str | None = None,
 ) -> None:
     """Register a recording for the worker: already in storage (key) or to be fetched (url).
     `speaker_names` maps stereo channel labels to people; the worker applies it to stereo recordings."""
     with conn.transaction():
         conn.execute(
             "INSERT INTO calls (id, org_id, external_id, source, status, recording_key, recording_url,"
-            " speaker_names, rep_speaker) VALUES (%s, %s, %s, %s, 'queued', %s, %s, %s, %s)",
+            " speaker_names, rep_speaker, source_ref) VALUES (%s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s)",
             (call_id, org_id, external_id, source, recording_key, recording_url,
-             Jsonb(speaker_names) if speaker_names else None, rep_speaker),
+             Jsonb(speaker_names) if speaker_names else None, rep_speaker, source_ref),
         )
 
 

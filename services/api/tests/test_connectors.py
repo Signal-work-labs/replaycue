@@ -107,6 +107,8 @@ def webhook_env(monkeypatch):
     """Pretend FAKE_ORG exists with SECRET; validation fails before anything is stored."""
     from callsight import store
 
+    from callsight.routers import connectors as router
+    monkeypatch.setattr(router, "_prior_delivery", lambda *args: None)
     rejections = []
     monkeypatch.setenv("CALLSIGHT_DATABASE_URL", "postgresql://unused@127.0.0.1:1/x")
     monkeypatch.setattr(store, "connect", lambda url: nullcontext(None))
@@ -292,6 +294,8 @@ class FakeASR:
 def test_webhook_transcript_is_analyzed_and_stored(backends, client, org):
     res = post({"call_id": "hook-text", "transcript": TRANSCRIPT}, secret=org["webhook_secret"], org_id=org["id"])
     assert res.status_code == 200 and res.json()["status"] == "done"
+    retry = post({"call_id": "hook-text", "transcript": TRANSCRIPT}, secret=org["webhook_secret"], org_id=org["id"])
+    assert retry.status_code == 200 and retry.json() == res.json()
     call = client.get(f"/v1/calls/{res.json()['id']}").json()
     assert call["source"] == "generic" and call["has_recording"] is False
     assert any(i["kind"] == "pricing_objection" for i in call["insights"])
@@ -379,3 +383,31 @@ def test_zoom_transcript_is_imported_by_the_worker_without_audio(backends, monke
 def test_uploaded_recording_is_playable(backends, client):
     res = client.post("/v1/calls/upload", files={"file": ("c.wav", io.BytesIO(b"RIFFdata"))})
     assert client.get(f"/v1/calls/{res.json()['id']}/recording").content == b"RIFFdata"
+
+
+def test_webhook_size_bound_for_normal_requests(webhook_env, monkeypatch):
+    from callsight.routers import connectors as router
+
+    payload, headers = signed({"call_id": "sample", "transcript": TRANSCRIPT})
+    url = f"/v1/orgs/{FAKE_ORG}/connectors/generic/webhook"
+    monkeypatch.setattr(router, "MAX_WEBHOOK_BYTES", len(payload) - 1)
+    assert anon.post(url, content=payload, headers=headers).status_code == 413
+    assert anon.post(url, content=iter((payload[:10], payload[10:])), headers=headers).status_code == 413
+
+
+def test_verified_retry_returns_existing_call(webhook_env, monkeypatch):
+    from callsight.routers import connectors as router
+
+    call_id = uuid.uuid4()
+    seen = []
+
+    def lookup(conn, org_id, name, ref):
+        seen.append((org_id, name, ref))
+        return {"id": call_id, "status": "done"}
+
+    monkeypatch.setattr(router, "_prior_delivery", lookup)
+    response = post({"transcript": TRANSCRIPT})
+    assert response.status_code == 200
+    assert response.json() == {"id": str(call_id), "status": "done"}
+    assert len(seen) == 1 and seen[0][:2] == (FAKE_ORG, "generic")
+    assert seen[0][2].startswith("webhook-sha256:")
