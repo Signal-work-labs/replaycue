@@ -101,3 +101,6 @@ If a note can't be logged, the call stays linked and the call page says why. Cha
 A webhook connector implements `parse(body, headers)` and registers under kind `connector`; see
 `services/api/src/callsight/connectors.py`. Its secret is stored per organization
 (`orgs.connector_secrets`).
+
+
+Inbound webhook JSON is limited to 2 MiB. Exact retries use the original verified request bytes and return the same call while it remains stored. This is scoped to the workspace and connector. Re-serializing or otherwise changing a payload makes it a new delivery; generic senders should retain the exact signed bytes for retries. Generic signing currently accepts the existing body HMAC without a timestamp. A required signed timestamp would need a coordinated sender migration; use HTTPS, protect the shared secret, and rotate it if exposed.

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
+from psycopg.errors import UniqueViolation
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
@@ -19,6 +21,37 @@ from ..schemas import ConnectorSecret
 from ..service import analyze_text_with_transcript
 
 router = APIRouter(prefix="/v1", tags=["connectors"])
+MAX_WEBHOOK_BYTES = 2 * 1024 * 1024
+
+
+async def _read_webhook_body(request: Request) -> bytes:
+    size = request.headers.get("content-length")
+    if size and size.isascii() and size.isdecimal() and (len(size) > 10 or int(size) > MAX_WEBHOOK_BYTES):
+        raise HTTPException(status_code=413, detail="Webhook body exceeds 2 MB")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413, detail="Webhook body exceeds 2 MB")
+        body.extend(chunk)
+    return bytes(body)
+
+
+def _prior_delivery(conn, org_id: UUID, name: str, source_ref: str) -> dict | None:
+    row = conn.execute(
+        "SELECT id, status FROM calls WHERE org_id = %s AND source = %s AND source_ref = %s",
+        (org_id, name, source_ref),
+    ).fetchone()
+    return {"id": row["id"], "status": row["status"]} if row else None
+
+
+def _retry_result(db_url: str, org_id: UUID, name: str, source_ref: str, exc: UniqueViolation) -> dict:
+    if exc.diag.constraint_name != "calls_source_ref":
+        raise exc
+    with store.connect(db_url) as conn:
+        prior = _prior_delivery(conn, org_id, name, source_ref)
+    if prior is None:
+        raise exc
+    return prior
 
 
 @router.post("/orgs/{org_id}/connectors/{name}/webhook")
@@ -36,7 +69,7 @@ async def connector_webhook(org_id: UUID, name: str, request: Request) -> dict:
         settings = auth.settings_for_org(conn, org_id, settings)
     if secret is None:
         raise HTTPException(status_code=404, detail=f"Unknown organization, or the {name} connector is not set up")
-    body = await request.body()
+    body = await _read_webhook_body(request)
     try:
         inbound = create("connector", name, secret=secret).parse(body, request.headers)
     except Unauthorized as exc:
@@ -48,6 +81,11 @@ async def connector_webhook(org_id: UUID, name: str, request: Request) -> dict:
     if inbound.reply is not None:
         return inbound.reply
 
+    source_ref = "webhook-sha256:" + hashlib.sha256(body).hexdigest()
+    with store.connect(db_url) as conn:
+        prior = _prior_delivery(conn, org_id, name, source_ref)
+    if prior is not None:
+        return prior
     actor = f"webhook:{name}"
     if inbound.recording_url is not None:
         try:
@@ -57,11 +95,15 @@ async def connector_webhook(org_id: UUID, name: str, request: Request) -> dict:
                 store.record_connector_import_rejection(conn, org_id, name, "unsafe_recording_url")
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         new_id = uuid4()
-        with store.connect(db_url) as conn:
-            store.create_queued_call(
-                conn, org_id, new_id, inbound.external_id, recording_url=inbound.recording_url, source=name
-            )
-            store.audit(conn, org_id, actor, "call.create", str(new_id), {"source": name, "via": "recording_url"})
+        try:
+            with store.connect(db_url) as conn:
+                store.create_queued_call(
+                    conn, org_id, new_id, inbound.external_id, recording_url=inbound.recording_url,
+                    source=name, source_ref=source_ref,
+                )
+                store.audit(conn, org_id, actor, "call.create", str(new_id), {"source": name, "via": "recording_url"})
+        except UniqueViolation as exc:
+            return _retry_result(db_url, org_id, name, source_ref, exc)
         return {"id": new_id, "status": "queued"}
     try:
         transcript, report = analyze_text_with_transcript(
@@ -71,9 +113,12 @@ async def connector_webhook(org_id: UUID, name: str, request: Request) -> dict:
         with store.connect(db_url) as conn:
             store.record_connector_import_rejection(conn, org_id, name, "invalid_transcript")
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    with store.connect(db_url) as conn:
-        call_id = store.save_call(conn, org_id, transcript, report, source=name)
-        store.audit(conn, org_id, actor, "call.create", str(call_id), {"source": name, "via": "transcript"})
+    try:
+        with store.connect(db_url) as conn:
+            call_id = store.save_call(conn, org_id, transcript, report, source=name, source_ref=source_ref)
+            store.audit(conn, org_id, actor, "call.create", str(call_id), {"source": name, "via": "transcript"})
+    except UniqueViolation as exc:
+        return _retry_result(db_url, org_id, name, source_ref, exc)
     return {"id": call_id, "status": "done"}
 
 
