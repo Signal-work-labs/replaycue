@@ -46,11 +46,13 @@ jobs:
         with:
           python-version: "3.12" # matches services/api/Dockerfile
           cache: pip
-          cache-dependency-path: services/api/pyproject.toml
+          cache-dependency-path: services/api/requirements-ci.lock
 
       - name: Install
         working-directory: services/api
-        run: pip install -e ".[dev]"
+        run: |
+          pip install --require-hashes -r requirements-ci.lock
+          pip install --no-deps -e .
 
       - name: Start Postgres and MinIO
         run: scripts/test-services.sh up

@@ -91,3 +91,12 @@ Compose project and a self-signed certificate:
 - **Backup and restore:** backup, then delete a call (its recording removed from storage), then
   restore. The call came back with a byte-identical 720 KB recording, and no temporary files were
   left behind.
+
+
+The default Python 3.12 container build and CI install hash-verified dependency locks. Optional custom Docker extras such as diarization have a separate CPU index and are not covered by these locks; use the default audio build if locked dependencies are required.
+
+To update the locks from the repository root, use:
+```sh
+uv pip compile --no-header --universal --python-version 3.12 --no-emit-package callsight --extra asr --generate-hashes services/api/pyproject.toml -o services/api/requirements-runtime.lock
+uv pip compile --no-header --universal --python-version 3.12 --no-emit-package callsight --extra dev --generate-hashes services/api/pyproject.toml -o services/api/requirements-ci.lock
+```
