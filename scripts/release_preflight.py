@@ -1,0 +1,150 @@
+"""Inspect/build ReplayCue release artifacts without modifying running services."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+IMAGE = re.compile(r"sha256:[0-9a-f]{64}\Z")
+REV = re.compile(r"[0-9a-f]{40}\Z")
+REV_LABEL = "org.opencontainers.image.revision"
+PROBE = r"""
+import hashlib, importlib.resources, json, os, re, shutil
+import urllib.error, urllib.request, subprocess, sys, time
+from pathlib import Path
+from callsight import api, worker
+assert os.geteuid() != 0, "container must not run as root"
+mode = sys.argv[1]
+paths = importlib.resources.files("callsight.migrations")
+migrations = {p.name[:-4]: hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in paths.iterdir() if p.name.endswith(".sql")}
+assert migrations, "no bundled migrations"
+if mode == "worker":
+    assert os.access(Path.home() / ".cache", os.W_OK), "cache directory is not writable"
+    import faster_whisper
+    assert shutil.which("python")
+if mode == "api":
+    server = subprocess.Popen([sys.executable, "-m", "uvicorn", "callsight.api:app",
+                               "--host", "127.0.0.1", "--port", "8000"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        origin = "http://127.0.0.1:8000"
+        for _ in range(40):
+            try:
+                with urllib.request.urlopen(origin + "/health", timeout=1) as response:
+                    assert json.load(response)["status"] == "ok"
+                break
+            except OSError:
+                if server.poll() is not None:
+                    raise
+                time.sleep(0.25)
+        else:
+            raise RuntimeError("API did not become healthy")
+        with urllib.request.urlopen(origin + "/", timeout=3) as response:
+            html = response.read().decode()
+        for ext in ("js", "css"):
+            urls = re.findall(r'["\x27](/assets/[^"\x27]+\.' + ext + r')["\x27]', html)
+            assert urls, f"entry page has no built {ext}"
+            for url in urls:
+                with urllib.request.urlopen(origin + url, timeout=3) as response:
+                    assert response.read(1), f"empty {url}"
+        try:
+            urllib.request.urlopen(origin + "/v1/calls", timeout=3)
+        except urllib.error.HTTPError as e:
+            assert e.code == 401
+        else:
+            raise RuntimeError("private calls endpoint did not reject signed-out access")
+    finally:
+        server.terminate()
+        server.wait(timeout=8)
+print(json.dumps(migrations))
+"""
+
+
+def command(*args, timeout=40):
+    return subprocess.check_output(args, text=True, timeout=timeout).strip()
+
+
+def inspect_image(image, mode):
+    if not IMAGE.fullmatch(image):
+        raise ValueError("image must be a complete local sha256 ID, not a tag")
+    item, = json.loads(command("docker", "image", "inspect", image))
+    if item["Id"] != image:
+        raise ValueError("local image ID did not match")
+    raw = command("docker", "run", "--rm", "--pull=never", "--network=none",
+                  "--entrypoint", "python", image, "-c", PROBE, mode)
+    return {"image": image, "revision": (item["Config"]["Labels"] or {}).get(REV_LABEL),
+            "migrations": json.loads(raw)}
+
+
+def pair(api, worker, revision=None):
+    api = inspect_image(api, "api")
+    worker = inspect_image(worker, "worker")
+    if revision and (api["revision"] != revision or worker["revision"] != revision):
+        raise ValueError("candidate image revision labels do not match the selected commit")
+    if api["migrations"] != worker["migrations"]:
+        raise ValueError("API and worker do not bundle identical migrations")
+    return {"api": api["image"], "worker": worker["image"], "revision": revision, "migrations": api["migrations"]}
+
+
+def build(revision):
+    if not REV.fullmatch(revision) or command("git", "rev-parse", revision + "^{commit}") != revision:
+        raise ValueError("a full locally available commit SHA is required")
+    with tempfile.TemporaryDirectory(prefix="replaycue-release-") as tmp:
+        archive = Path(tmp) / "source.tar"
+        context = Path(tmp) / "build"
+        context.mkdir()
+        subprocess.run(["git", "archive", "-o", str(archive), revision], check=True)
+        subprocess.run(["tar", "-xf", str(archive), "-C", str(context)], check=True, stdout=sys.stderr)
+        iid = Path(tmp) / "iid"
+        subprocess.run(["docker", "build", "--iidfile", str(iid), "--label", f"{REV_LABEL}={revision}",
+                        "-f", str(context / "services/api/Dockerfile"), str(context)], check=True, stdout=sys.stderr)
+        return iid.read_text().strip()
+
+
+def rollback(previous, candidate, applied):
+    if previous["migrations"] != candidate["migrations"]:
+        raise ValueError("migration files differ; automatic exact-image rollback is unsafe")
+    if (not isinstance(applied, list) or any(not isinstance(version, str) for version in applied)
+            or len(set(applied)) != len(applied) or set(applied) != set(previous["migrations"])):
+        raise ValueError("live DB migration versions do not match the known-good image set")
+    return override(previous)
+
+
+def override(pair):
+    return {"services": {role: {"image": pair[role], "pull_policy": "never"} for role in ("api", "worker")}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    preflight = sub.add_parser("preflight")
+    preflight.add_argument("revision")
+    preflight.add_argument("--api")
+    preflight.add_argument("--worker")
+    preflight.add_argument("--override", action="store_true")
+    plan = sub.add_parser("rollback")
+    for name in ("previous-api", "previous-worker", "candidate-api", "candidate-worker", "applied"):
+        plan.add_argument("--" + name, required=True)
+    args = parser.parse_args()
+    try:
+        if args.action == "preflight":
+            if not REV.fullmatch(args.revision) or bool(args.api) != bool(args.worker):
+                parser.error("provide the full revision and either both exact image IDs or neither")
+            api = args.api or build(args.revision)
+            result = pair(api, args.worker or api, args.revision)
+            if args.override:
+                result = override(result)
+        else:
+            previous = pair(args.previous_api, args.previous_worker)
+            candidate = pair(args.candidate_api, args.candidate_worker)
+            result = rollback(previous, candidate, json.loads(Path(args.applied).read_text()))
+    except (OSError, ValueError, subprocess.SubprocessError, KeyError) as exc:
+        parser.exit(1, f"Preflight refused: {exc}\n")
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
