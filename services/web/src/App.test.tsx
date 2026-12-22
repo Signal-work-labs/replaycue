@@ -499,8 +499,7 @@ describe("ReplayCue React UI", () => {
 
     render(<App />);
 
-    const pasteTab = await screen.findByRole("tab", { name: "Paste a transcript" });
-    await userEvent.click(pasteTab);
+    await userEvent.click(await screen.findByRole("button", { name: "Paste a transcript" }));
 
     const pastePanel = screen.getByRole("tabpanel", { name: "Paste a transcript" });
     await userEvent.type(within(pastePanel).getByLabelText("Call name (optional)"), "demo-call");
@@ -511,7 +510,58 @@ describe("ReplayCue React UI", () => {
     await userEvent.click(within(pastePanel).getByRole("button", { name: "Analyze transcript" }));
 
     expect(await screen.findByRole("heading", { name: "demo-call" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Your first call is ready" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Review Inbox" })).toHaveAttribute("href", "#/reviews");
     expect(analyzedPayload).toEqual({ call_id: "demo-call", transcript: "[00:00] Alex: Hello!" });
+  });
+
+  it("lets a new workspace review a fictional sample without saving it", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/health") return jsonResponse({ status: "ok" });
+      if (url === "/auth/me") return jsonResponse({ actor: "user:pilot", org_id: "org-sample", admin: false });
+      if (url.startsWith("/v1/calls?")) return jsonResponse([]);
+      return jsonResponse({}, 404);
+    });
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Try a sample review" }));
+    const heading = screen.getByRole("heading", { name: "Sample review: a budget objection" });
+    expect(heading).toHaveFocus();
+    expect(screen.getByText(/Nothing is saved to your workspace/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /00:50 Next step not agreed/ }));
+    expect(screen.getByText(/Not yet. I need to see the breakdown first/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Close sample" }));
+    expect(screen.getByRole("button", { name: "Try a sample review" })).toHaveFocus();
+    expect(fetchMock.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
+  });
+
+  it("keeps a failed upload selected for retry, then opens the accepted call’s status", async () => {
+    let attempts = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/health") return jsonResponse({ status: "ok" });
+      if (url === "/auth/me") return jsonResponse({ actor: "user:pilot", org_id: "org-upload", admin: false });
+      if (url.startsWith("/v1/calls?")) return jsonResponse([]);
+      if (url === "/v1/calls/upload" && init?.method === "POST") {
+        attempts += 1;
+        expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+        return attempts === 1 ? jsonResponse({ detail: "Could not upload recording" }, 503)
+          : jsonResponse({ id: "q1", status: "queued" }, 202);
+      }
+      if (url === "/v1/calls/q1") return jsonResponse({ id: "q1", call_id: "First recording", status: "queued",
+        source: "audio", created_at: "2026-12-21T09:00:00Z", segments: [], insights: [], trackers: [], comments: [] });
+      return jsonResponse({}, 404);
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Upload a recording" }));
+    const picker = screen.getByLabelText(/Recording \(wav/);
+    await userEvent.upload(picker, new File(["WAV fixture"], "sample.wav", { type: "audio/wav" }));
+    await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));
+    expect(await screen.findByRole("heading", { name: "Recording queued" })).toBeVisible();
+    expect(attempts).toBe(2);
   });
 
   it("creates a purpose-scoped API key with an expiry and reveals it once", async () => {
