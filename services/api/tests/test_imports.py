@@ -21,7 +21,7 @@ def test_import_history_and_concurrent_retry(client, org):
             "UPDATE calls SET status = 'processing', claimed_at = now() WHERE id = %s RETURNING claimed_at",
             (call_id,),
         ).fetchone()["claimed_at"]
-        store.fail_job(conn, call_id, old_claim, "Internal message with private token", "source_unavailable")
+        store.fail_job(conn, call_id, old_claim, "Internal message with private token", "download")
         conn.execute(
             "INSERT INTO calls (id, org_id, status) VALUES (%s, %s, 'failed')", (unavailable, org["id"])
         )
@@ -31,11 +31,11 @@ def test_import_history_and_concurrent_retry(client, org):
     url = f"/v1/imports/{call_id}"
     imports = client.get("/v1/imports?status=failed").json()["imports"]
     item = next(item for item in imports if item["id"] == str(call_id))
-    assert item["can_retry"] and item["failure_code"] == "source_unavailable"
+    assert item["can_retry"] and item["failure_code"] == "download"
     assert "private" not in str(item)
     events = client.get(f"{url}/history").json()["events"]
     assert [event["status"] for event in events] == ["failed", "processing", "queued"]
-    assert events[0]["failure_code"] == "source_unavailable" and "private" not in str(events)
+    assert events[0]["failure_code"] == "download" and "private" not in str(events)
     assert client.get(f"/v1/imports/{unavailable}/history").json()["events"] == []
     assert client.post(f"/v1/imports/{unavailable}/retry").status_code == 409
 

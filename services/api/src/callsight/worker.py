@@ -71,11 +71,18 @@ def process_one(settings: Settings, asr) -> bool:
         if completed:
             log.info("call %s done: %d segments, %d insights", call_id, len(transcript.segments), len(report.insights))
     except Exception as exc:  # one bad recording must not stop the worker
-        log.exception("call %s failed", call_id)
-        if isinstance(exc, remote.RemoteHTTPError) and exc.status in (401, 403, 404, 410):
+        status = exc.status if isinstance(exc, remote.RemoteHTTPError) else None
+        if stage == "download" and status in (401, 403, 404, 410):
             stage = "source_unavailable"
+        if job.get("source") == "zoom" and stage in ("download", "source_unavailable"):
+            message = ("Zoom could not authorize or locate the recording. A fresh source is required."
+                       if stage == "source_unavailable" else "Could not download the recording from Zoom. Try again from Imports.")
+            log.warning("Zoom download failed for call %s; provider status: %s", call_id, status or "unavailable")
+        else:
+            message = f"{type(exc).__name__}: {exc}"
+            log.exception("call %s failed", call_id)
         with store.connect(settings.database_url) as conn:
-            store.fail_job(conn, call_id, claimed_at, f"{type(exc).__name__}: {exc}", stage)
+            store.fail_job(conn, call_id, claimed_at, message, stage)
     return True
 
 

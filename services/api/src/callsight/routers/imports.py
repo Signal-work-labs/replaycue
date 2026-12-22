@@ -48,10 +48,15 @@ def import_history(call_id: UUID, principal: Principal = Depends(require_workspa
 def retry_import(call_id: UUID, principal: Principal = Depends(require_workspace)) -> dict:
     with store.connect(database_url(Settings.from_env())) as conn:
         if not store.retry_import(conn, principal.org_id, call_id):
-            if not conn.execute(
-                "SELECT 1 FROM calls WHERE id = %s AND org_id = %s", (call_id, principal.org_id)
-            ).fetchone():
+            current = conn.execute(
+                "SELECT source, status, import_failure_code, recording_key IS NOT NULL AS has_recording "
+                "FROM calls WHERE id = %s AND org_id = %s", (call_id, principal.org_id)
+            ).fetchone()
+            if current is None:
                 raise HTTPException(status_code=404, detail="Import not found")
+            if (current["source"] == "zoom" and current["status"] == "failed"
+                    and current["import_failure_code"] == "source_unavailable" and not current["has_recording"]):
+                raise HTTPException(status_code=409, detail="Zoom must provide a fresh source. Retrying this download will not help.")
             raise HTTPException(status_code=409, detail="Only failed imports with an audio or transcript source can be retried")
         store.audit(conn, principal.org_id, principal.actor, "call.import_retry", str(call_id))
     return {"id": call_id, "status": "queued"}

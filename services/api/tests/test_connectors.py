@@ -411,3 +411,68 @@ def test_verified_retry_returns_existing_call(webhook_env, monkeypatch):
     assert response.json() == {"id": str(call_id), "status": "done"}
     assert len(seen) == 1 and seen[0][:2] == (FAKE_ORG, "generic")
     assert seen[0][2].startswith("webhook-sha256:")
+
+def test_zoom_dedup_key_is_stable_when_token_changes():
+    a = recording("TRANSCRIPT", token="first")
+    b = recording("TRANSCRIPT", token="second")
+    for p in (a, b):
+        p["payload"]["object"]["recording_files"][0]["id"] = "file-1"
+    assert zoom_parse(a).source_ref == zoom_parse(b).source_ref
+    assert zoom_parse(a).recording_url != zoom_parse(b).recording_url
+    b["payload"]["object"]["recording_files"][0]["id"] = "file-2"
+    assert zoom_parse(a).source_ref != zoom_parse(b).source_ref
+    assert zoom_parse(recording("TRANSCRIPT")).source_ref is None
+
+
+@needs_backends
+def test_zoom_expiry_waits_for_fresh_delivery_and_recovers_same_import(backends, monkeypatch, client, org):
+    while worker.process_one(backends, FakeASR()):
+        pass
+    with store.connect(DB_URL) as conn:
+        store.set_connector_secret(conn, org["id"], "zoom", ZOOM_SECRET, "test")
+        other_key = auth.create_key(conn, f"separate-{uuid.uuid4()}", "outsider")
+    other = TestClient(app, headers={"authorization": f"Bearer {other_key}"})
+    monkeypatch.setattr(remote, "check_url", lambda url: None)
+    monkeypatch.setattr("time.time", lambda: NOW)
+    url = f"/v1/orgs/{org['id']}/connectors/zoom/webhook"
+
+    def send(token, timestamp):
+        payload = recording("TRANSCRIPT", token=token)
+        obj = payload["payload"]["object"]
+        obj["uuid"] = "synthetic-recovery-occurrence"
+        obj["recording_files"][0]["id"] = "synthetic-transcript"
+        body, headers = zoom_signed(payload, ts=timestamp)
+        response = anon.post(url, content=body, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def fetch(url, path, max_bytes=remote.MAX_BYTES):
+        if "access_token=expired-fixture" in url:
+            raise remote.RemoteHTTPError(403)
+        assert "access_token=fresh-fixture" in url
+        with open(path, "w") as out:
+            out.write("WEBVTT\n\n1\n00:00:02.000 --> 00:00:04.000\nAlex: Hi Priya\n")
+
+    monkeypatch.setattr(remote, "fetch", fetch)
+    first = send("expired-fixture", NOW)
+    call_id = first["id"]
+    assert send("different-while-queued", NOW + 1) == first
+    assert worker.process_one(backends, FakeASR())
+    failure = next(i for i in client.get("/v1/imports?status=failed").json()["imports"] if i["id"] == call_id)
+    assert failure["needs_fresh_source"] and failure["can_resume_from_zoom"] and not failure["can_retry"]
+    assert "fixture" not in str(failure)
+    assert client.post(f"/v1/imports/{call_id}/retry").status_code == 409
+    assert other.post(f"/v1/imports/{call_id}/retry").status_code == 404
+    assert send("expired-fixture", NOW + 1)["status"] == "failed"
+    assert send("older-fixture", NOW - 1)["status"] == "failed"
+    fresh = send("fresh-fixture", NOW + 2)
+    assert fresh == {"id": call_id, "status": "queued"}
+    assert send("fresh-fixture", NOW + 3) == fresh
+    assert worker.process_one(backends, FakeASR())
+    assert client.get(f"/v1/calls/{call_id}").json()["status"] == "done"
+    assert send("later-fixture", NOW + 4) == {"id": call_id, "status": "done"}
+    with store.connect(DB_URL) as conn:
+        row = conn.execute("SELECT recording_url FROM calls WHERE id = %s", (call_id,)).fetchone()
+        assert row["recording_url"] is None
+    events = client.get(f"/v1/imports/{call_id}/history").json()["events"]
+    assert [e["status"] for e in events] == ["done", "processing", "queued", "failed", "processing", "queued"]
