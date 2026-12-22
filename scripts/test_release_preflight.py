@@ -1,0 +1,44 @@
+import unittest
+from unittest.mock import patch
+
+import release_preflight as release
+
+
+class ReleasePreflightTests(unittest.TestCase):
+    def test_image_identity_must_not_be_mutable(self):
+        with patch.object(release, "command") as command:
+            with self.assertRaisesRegex(ValueError, "sha256"):
+                release.inspect_image("callsight-api:latest", "api")
+            command.assert_not_called()
+
+    def test_candidate_label_and_api_worker_migration_parity(self):
+        api = {"image": "api", "revision": "old", "migrations": {"0001": "a"}}
+        worker = {"image": "worker", "revision": "new", "migrations": {"0001": "a"}}
+        with patch.object(release, "inspect_image", side_effect=[api, worker]):
+            with self.assertRaisesRegex(ValueError, "revision"):
+                release.pair("api", "worker", "new")
+        with patch.object(release, "inspect_image", side_effect=[api, {**worker, "migrations": {"0002": "b"}}]):
+            with self.assertRaisesRegex(ValueError, "identical"):
+                release.pair("api", "worker")
+
+    def test_schema_changes_never_issue_rollback_instructions(self):
+        previous = {"api": "old-a", "worker": "old-w", "migrations": {"0001": "original"}}
+        for migrations in ({"0001": "changed"}, {"0001": "original", "0002": "added"}, {}):
+            with self.assertRaisesRegex(ValueError, "unsafe"):
+                release.rollback(previous, {"migrations": migrations}, ["0001"])
+
+    def test_applied_schema_is_required_and_matches_exactly(self):
+        previous = {"api": "old-a", "worker": "old-w", "migrations": {"0001": "file"}}
+        for applied in ([], ["0002"], ["0001", "0002"], ["0001", "0001"], {"0001": True}):
+            with self.assertRaisesRegex(ValueError, "live DB"):
+                release.rollback(previous, previous, applied)
+        self.assertEqual(release.rollback(previous, previous, ["0001"]), {
+            "services": {
+                "api": {"image": "old-a", "pull_policy": "never"},
+                "worker": {"image": "old-w", "pull_policy": "never"},
+            }
+        })
+
+
+if __name__ == "__main__":
+    unittest.main()

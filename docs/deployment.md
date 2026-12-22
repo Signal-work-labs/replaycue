@@ -91,3 +91,51 @@ Compose project and a self-signed certificate:
 - **Backup and restore:** backup, then delete a call (its recording removed from storage), then
   restore. The call came back with a byte-identical 720 KB recording, and no temporary files were
   left behind.
+
+### Exact-image release preflight (API and worker)
+
+Use the same Docker daemon and platform as the intended rollout, and keep the current
+Compose project name, files and environment. These commands are **preflight and planning**;
+none starts/recreates production workloads:
+
+```sh
+python3 scripts/release_preflight.py preflight FULL_APPROVED_GIT_SHA
+```
+
+The clean build context is an archive of that commit, not the mounted working tree or
+its local environment files. It labels the image, records its exact ID and migration
+file hashes, and proves non-root API startup, rendered frontend assets, signed-out calls
+denial, worker imports and writable worker cache in network-disabled containers. It does
+not download an ASR model, check credentials, mutate the database or verify live connector
+operations. Release images are exact artifacts, but independent rebuilds need not be
+byte-identical because upstream dependencies and base tags can change.
+
+Supply the reported IDs back to the preflight with `--api sha256:… --worker sha256:… --override`
+to write a JSON Compose override (Compose accepts JSON). Before any service switch, record
+the **running** API and worker containers' `.Image` values using `docker inspect`, not their
+mutable tags, and retain both images from pruning. Back up Postgres and object storage and
+verify a restore is possible. Record the actual database migration versions as a JSON
+array using a short-lived read-only transaction on the existing DB, for example the SQL
+`SELECT COALESCE(json_agg(version ORDER BY version), '[]'::json) FROM schema_migrations;`.
+Do not copy DB credentials into command output or artifact files.
+
+On a failed rollout, get that version list **again**, after the candidate is stopped
+and before rollback, from the same production database. Run:
+
+```sh
+python3 scripts/release_preflight.py rollback \
+  --previous-api sha256:… --previous-worker sha256:… \
+  --candidate-api sha256:… --candidate-worker sha256:… \
+  --applied current-schema.json > rollback.compose.json
+```
+
+If and only if that succeeds and an operator confirms there were no non-migration
+data-format incompatibilities, append the generated override to the **same** deployment
+Compose files and run `up -d --no-build --no-deps api worker` under the same project,
+with no `down`, volume deletion, or other services recreated. Verify both new
+containers' `.Image` values against the recorded IDs and recheck public health and
+signed-out access. A failed planner invalidates the output; never use an empty or old
+override. Any changed, new, missing or unknown migration blocks this path (even
+apparently additive SQL); recover by a reviewed forward fix or a tested restore.
+Exact rollback of the proxy, database, object store or other services is outside
+this API/worker planner. Use that stack's separate change and recovery procedure.
