@@ -42,9 +42,9 @@ import type {
 const JSON_HEADERS = { "content-type": "application/json" };
 
 export const api = {
-  coachingActions: (callId: string | undefined, offset: number) =>
+  coachingActions: (callId: string | undefined, offset: number, queue = "all", today?: string) =>
     apiFetch<{ actions: CoachingAction[]; assignees: string[]; has_more: boolean }>(
-      `/v1/coaching-actions?offset=${offset}${callId ? `&call_id=${encodeURIComponent(callId)}` : ""}`),
+      `/v1/coaching-actions?offset=${offset}${queue === "all" ? "" : `&queue=${encodeURIComponent(queue)}`}${today ? `&today=${encodeURIComponent(today)}` : ""}${callId ? `&call_id=${encodeURIComponent(callId)}` : ""}`),
   createCoachingAction: (callId: string, data: { segment_idx: number; assignee: string; due_on: string; instruction: string }) =>
     apiFetch<CoachingAction>(`/v1/calls/${encodeURIComponent(callId)}/coaching-actions`, {
       method: "POST", headers: JSON_HEADERS, body: JSON.stringify(data),

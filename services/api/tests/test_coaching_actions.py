@@ -55,12 +55,23 @@ def test_coaching_action_roles_evidence_and_lifecycle(client, org):
         for actor in (outside, teammate):
             current = actor
             assert client.get("/v1/coaching-actions").json()["actions"] == []
+            for queue in ("open", "overdue", "ready", "completed"):
+                assert client.get("/v1/coaching-actions", params={"queue": queue, "today": "2030-01-04"}).json()["actions"] == []
             assert client.patch(change, json={"action": "acknowledge"}).status_code == 404
         current = rep
+        def queue_ids(queue, today="2030-01-04"):
+            response = client.get("/v1/coaching-actions", params={"queue": queue, "today": today})
+            assert response.status_code == 200, response.text
+            return [item["id"] for item in response.json()["actions"]]
+
+        assert queue_ids("overdue") == [action["id"]]
+        assert queue_ids("overdue", "2030-01-03") == []
+        assert queue_ids("ready") == []
         visible = client.get("/v1/coaching-actions").json()["actions"][0]
         assert visible["can_acknowledge"] is True and visible["can_complete"] is False
         done = client.patch(change, json={"action": "acknowledge"}).json()
         assert done["status"] == "acknowledged"
+        assert queue_ids("ready") == [action["id"]]
         assert client.patch(change, json={"action": "acknowledge"}).json()["acknowledged_at"] == done["acknowledged_at"]
         assert client.patch(change, json={"action": "complete"}).status_code == 403
         current = owner
@@ -70,6 +81,9 @@ def test_coaching_action_roles_evidence_and_lifecycle(client, org):
         assert snapshot["evidence_available"] is False and snapshot["evidence_text"] == "The price is above budget."
         done = client.patch(change, json={"action": "complete"}).json()
         assert done["status"] == "completed" and done["completed_by"] == owner.actor
+
+        assert queue_ids("completed") == [action["id"]]
+        assert queue_ids("open") == queue_ids("overdue") == []
 
         with store.connect(DB_URL) as conn:
             events = conn.execute("SELECT action FROM audit_log WHERE org_id = %s AND target = %s AND action LIKE 'coaching.%%' ORDER BY id",
