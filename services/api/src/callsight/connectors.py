@@ -28,6 +28,8 @@ class InboundCall:
     transcript: str | None = None
     recording_url: str | None = None
     reply: dict[str, Any] | None = None  # answer the request with this and queue nothing
+    source_ref: str | None = None
+    delivery_at_ms: int | None = None
 
 
 @register("connector", "generic")
@@ -88,7 +90,10 @@ class ZoomWebhook:
         if not hmac.compare_digest(expected, headers.get("x-zm-signature", "")):
             raise Unauthorized("bad or missing x-zm-signature")
         try:
-            sent = int(ts) / (1000 if len(ts) > 11 else 1)  # Zoom documents seconds; accept milliseconds too
+            if not ts.isascii() or not ts.isdecimal() or not (1 <= len(ts) <= 13):
+                raise ValueError
+            sent_ms = int(ts) * (1 if len(ts) > 11 else 1000)
+            sent = sent_ms / 1000  # Zoom documents seconds; accept milliseconds too.
         except ValueError:
             raise Unauthorized("bad x-zm-request-timestamp") from None
         if abs((time.time() if self.now is None else self.now) - sent) > ZOOM_MAX_SKEW_S:
@@ -118,4 +123,10 @@ class ZoomWebhook:
         # Zoom's download links have no file extension; the fragment (never sent to Zoom) tells the worker the type.
         url += "#zoom.vtt" if chosen["file_type"] == "TRANSCRIPT" else f"#zoom.{chosen['file_type'].lower()}"
         name = str(meeting.get("topic") or meeting.get("uuid") or "Zoom meeting")
-        return InboundCall(name, recording_url=url)
+        occurrence, asset = meeting.get("uuid"), chosen.get("id")
+        source_ref = None
+        if (isinstance(occurrence, str) and isinstance(asset, str)
+                and 0 < len(occurrence) <= 256 and 0 < len(asset) <= 256):
+            identity = json.dumps([occurrence, asset], separators=(",", ":")).encode()
+            source_ref = "zoom-recording:" + hashlib.sha256(identity).hexdigest()
+        return InboundCall(name, recording_url=url, source_ref=source_ref, delivery_at_ms=sent_ms)

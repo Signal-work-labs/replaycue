@@ -103,9 +103,20 @@ function ImportCard({ item, revision, onRetry }: {
           )}
         </div>
       </div>
-      {item.status === "failed" && (
+      {item.status === "failed" && (item.needs_fresh_source ? (
+        <div className="zoom-recovery">
+          <h3>Zoom needs a fresh source</h3>
+          <p>Zoom declined access or the download link is no longer available. Retrying the same link won’t help.</p>
+          {item.can_resume_from_zoom && <p>A newer Zoom delivery for this recording can resume this same import automatically.</p>}
+          <p>If Zoom doesn’t send a new delivery, check recording access in Zoom or upload a fresh copy as a new call.</p>
+          <div className="import-actions">
+            <Link to="/?add=1" className="btn primary">Add a fresh copy</Link>
+            <Link to="/settings" className="btn">Check connector settings</Link>
+          </div>
+        </div>
+      ) : (
         <p className="error">{failureText(item.failure_code)}{!item.can_retry && " No source was retained for retry."}</p>
-      )}
+      ))}
       {retryError && <p className="error" role="alert">{retryError}</p>}
       <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
         <summary>Import history</summary>

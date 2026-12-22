@@ -2401,3 +2401,6 @@ dialog.confirm-dialog .dialog-actions {
 .coaching-items blockquote { border-left: 2px solid var(--line-strong); margin: 8px 0; padding-left: 10px; color: var(--muted); }
 .coaching-state { color: var(--accent-light); background: var(--accent-soft); border-radius: 4px; padding: 2px 6px; font-size: .78rem; }
 @media (max-width: 640px) { .coaching-fields { grid-template-columns: minmax(0, 1fr); } }
+.zoom-recovery { padding: 12px; border: 1px solid var(--line-strong); border-left: 3px solid var(--medium); background: var(--panel-alt); border-radius: var(--radius); margin: 9px 0 12px; }
+.zoom-recovery h3 { margin: 0 0 6px; }
+.zoom-recovery p { margin: 0 0 8px; color: var(--muted); max-width: 68ch; }

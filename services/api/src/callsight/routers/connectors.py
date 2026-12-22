@@ -81,12 +81,14 @@ async def connector_webhook(org_id: UUID, name: str, request: Request) -> dict:
     if inbound.reply is not None:
         return inbound.reply
 
-    source_ref = "webhook-sha256:" + hashlib.sha256(body).hexdigest()
+    source_ref = inbound.source_ref or "webhook-sha256:" + hashlib.sha256(body).hexdigest()
     with store.connect(db_url) as conn:
         prior = _prior_delivery(conn, org_id, name, source_ref)
-    if prior is not None:
-        return prior
     actor = f"webhook:{name}"
+    can_refresh = (name == "zoom" and prior is not None and prior["status"] == "failed"
+                   and inbound.source_ref is not None and inbound.delivery_at_ms is not None)
+    if prior is not None and not can_refresh:
+        return prior
     if inbound.recording_url is not None:
         try:
             remote.check_url(inbound.recording_url)  # reject internal URLs now; the worker checks again
@@ -94,12 +96,22 @@ async def connector_webhook(org_id: UUID, name: str, request: Request) -> dict:
             with store.connect(db_url) as conn:
                 store.record_connector_import_rejection(conn, org_id, name, "unsafe_recording_url")
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if can_refresh:
+            with store.connect(db_url) as conn:
+                recovered_id = store.refresh_zoom_import(
+                    conn, org_id, source_ref, inbound.delivery_at_ms, inbound.recording_url,
+                )
+                if recovered_id is not None:
+                    store.audit(conn, org_id, actor, "call.import_source_refreshed", str(recovered_id), {"source": "zoom"})
+                    return {"id": recovered_id, "status": "queued"}
+                return _prior_delivery(conn, org_id, name, source_ref) or prior
         new_id = uuid4()
         try:
             with store.connect(db_url) as conn:
                 store.create_queued_call(
                     conn, org_id, new_id, inbound.external_id, recording_url=inbound.recording_url,
                     source=name, source_ref=source_ref,
+                    zoom_delivery_at_ms=inbound.delivery_at_ms if name == "zoom" else None,
                 )
                 store.audit(conn, org_id, actor, "call.create", str(new_id), {"source": name, "via": "recording_url"})
         except UniqueViolation as exc:

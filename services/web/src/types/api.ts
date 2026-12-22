@@ -420,6 +420,8 @@ export interface CallImport {
   created_at: string;
   failure_code: string | null;
   can_retry: boolean;
+  needs_fresh_source?: boolean;
+  can_resume_from_zoom?: boolean;
 }
 
 export interface ImportPage {

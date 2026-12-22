@@ -87,23 +87,24 @@ def create_queued_call(
     conn: psycopg.Connection, org_id: UUID, call_id: UUID, external_id: str, recording_key: str | None = None,
     recording_url: str | None = None, source: str = "audio",
     speaker_names: dict[str, str] | None = None, rep_speaker: str | None = None,
-    source_ref: str | None = None,
+    source_ref: str | None = None, zoom_delivery_at_ms: int | None = None,
 ) -> None:
     """Register a recording for the worker: already in storage (key) or to be fetched (url).
     `speaker_names` maps stereo channel labels to people; the worker applies it to stereo recordings."""
     with conn.transaction():
         conn.execute(
             "INSERT INTO calls (id, org_id, external_id, source, status, recording_key, recording_url,"
-            " speaker_names, rep_speaker, source_ref) VALUES (%s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s)",
+            " speaker_names, rep_speaker, source_ref, zoom_delivery_at_ms) VALUES (%s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s)",
             (call_id, org_id, external_id, source, recording_key, recording_url,
-             Jsonb(speaker_names) if speaker_names else None, rep_speaker, source_ref),
+             Jsonb(speaker_names) if speaker_names else None, rep_speaker, source_ref, zoom_delivery_at_ms),
         )
 
 
 def set_recording_key(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime, key: str) -> None:
     with conn.transaction():
         conn.execute(
-            "UPDATE calls SET recording_key = %s WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            "UPDATE calls SET recording_key = %s, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
+            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
             (key, call_id, claimed_at),
         )
 
@@ -763,7 +764,7 @@ def claim_job(conn: psycopg.Connection) -> dict[str, Any] | None:
             "   WHERE status = 'queued'"
             f"     OR (status = 'processing' AND claimed_at < now() - interval '{STALE_CLAIM}')"
             "   ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)"
-            " RETURNING id, org_id, external_id, recording_key, recording_url, speaker_names, rep_speaker, claimed_at"
+            " RETURNING id, org_id, external_id, source, recording_key, recording_url, speaker_names, rep_speaker, claimed_at"
         ).fetchone()
 
 
@@ -774,7 +775,8 @@ def complete_job(
     with conn.transaction():
         updated = conn.execute(
             "UPDATE calls SET status = 'done', duration_s = %s, summary = %s, talk_share = %s, rep_speaker = %s,"
-            " stats = %s, claimed_at = NULL WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            " stats = %s, claimed_at = NULL, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
+            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
             (report.duration_s, report.summary, Jsonb(report.talk_share), rep_speaker, Jsonb(report.stats),
              call_id, claimed_at),
         )
@@ -851,12 +853,27 @@ def fail_job(
         )
 
 
+def refresh_zoom_import(conn, org_id: UUID, source_ref: str, signed_at_ms: int, url: str) -> UUID | None:
+    """Requeue exactly one failed import when a newer verified Zoom delivery supplies a changed URL."""
+    row = conn.execute(
+        "UPDATE calls SET recording_url = %s, zoom_delivery_at_ms = %s, status = 'queued', "
+        "claimed_at = NULL, error = NULL, import_failure_code = NULL "
+        "WHERE org_id = %s AND source = 'zoom' AND source_ref = %s "
+        "AND status = 'failed' AND import_failure_code = 'source_unavailable' "
+        "AND recording_key IS NULL AND recording_url IS DISTINCT FROM %s "
+        "AND zoom_delivery_at_ms < %s RETURNING id",
+        (url, signed_at_ms, org_id, source_ref, url, signed_at_ms),
+    ).fetchone()
+    return row["id"] if row else None
+
+
 def retry_import(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> bool:
     """Requeue the existing call once, preserving its import source and identifier."""
     return bool(conn.execute(
         "UPDATE calls SET status = 'queued', claimed_at = NULL, error = NULL, import_failure_code = NULL"
         " WHERE id = %s AND org_id = %s AND status = 'failed'"
-        " AND (recording_key IS NOT NULL OR recording_url IS NOT NULL)",
+        " AND (recording_key IS NOT NULL OR recording_url IS NOT NULL)"
+        " AND NOT (source = 'zoom' AND import_failure_code IS NOT DISTINCT FROM 'source_unavailable' AND recording_key IS NULL)",
         (call_id, org_id),
     ).rowcount)
 
@@ -867,7 +884,12 @@ def list_imports(
     where, params = _call_filters(org_id, None, status)
     return conn.execute(
         "SELECT c.id, c.external_id, c.source, c.status, c.created_at, c.import_failure_code AS failure_code,"
-        " c.status = 'failed' AND (c.recording_key IS NOT NULL OR c.recording_url IS NOT NULL) AS can_retry"
+        " c.status = 'failed' AND c.source = 'zoom' AND c.recording_key IS NULL"
+        " AND c.import_failure_code IS NOT DISTINCT FROM 'source_unavailable' AS needs_fresh_source,"
+        " COALESCE(c.source_ref LIKE 'zoom-recording:%%', false) AS can_resume_from_zoom,"
+        " c.status = 'failed' AND (c.recording_key IS NOT NULL OR c.recording_url IS NOT NULL)"
+        " AND NOT (c.source = 'zoom' AND c.import_failure_code IS NOT DISTINCT FROM 'source_unavailable'"
+        " AND c.recording_key IS NULL) AS can_retry"
         f" FROM calls c WHERE {' AND '.join(where)} ORDER BY c.created_at DESC, c.id LIMIT %s OFFSET %s",
         (*params, limit, offset),
     ).fetchall()

@@ -104,3 +104,8 @@ A webhook connector implements `parse(body, headers)` and registers under kind `
 
 
 Inbound webhook JSON is limited to 2 MiB. Exact retries use the original verified request bytes and return the same call while it remains stored. This is scoped to the workspace and connector. Re-serializing or otherwise changing a payload makes it a new delivery; generic senders should retain the exact signed bytes for retries. Generic signing currently accepts the existing body HMAC without a timestamp. A required signed timestamp would need a coordinated sender migration; use HTTPS, protect the shared secret, and rotate it if exposed.
+
+
+### Recovering a Zoom import
+
+When the signed delivery contains both the meeting occurrence UUID and recording file ID, retries for that file stay on one import record, even if Zoom changes the download token. If Zoom denies access or the file is missing, the Imports page asks for a fresh source instead of reusing the failed link. A newer valid delivery with a different download URL can requeue that same failed record; it does not override an active or completed job. If Zoom does not deliver again, get an authorized copy from Zoom and import it as a new call. Older imports and deliveries without stable identifiers retain exact-message deduplication, not in-place recovery. ReplayCue does not issue new Zoom credentials or request a provider replay.

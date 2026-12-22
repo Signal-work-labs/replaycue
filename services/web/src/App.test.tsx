@@ -564,6 +564,29 @@ describe("ReplayCue React UI", () => {
     expect(attempts).toBe(2);
   });
 
+  it("explains a failed Zoom source without retrying the expired download", async () => {
+    window.location.hash = "#/imports?status=failed";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/auth/me") return jsonResponse({ actor: "user:reviewer", org_id: "org-zoom", admin: true });
+      if (url === "/health") return jsonResponse({ status: "ok" });
+      if (url.startsWith("/v1/imports/rejected-connectors?")) return jsonResponse([]);
+      if (url.startsWith("/v1/imports?")) return jsonResponse({
+        imports: [{ id: "z1", external_id: "Discovery meeting", source: "zoom", status: "failed",
+          created_at: "2026-12-01T10:00:00Z", failure_code: "source_unavailable", can_retry: false,
+          needs_fresh_source: true, can_resume_from_zoom: true }],
+        has_more: false,
+      });
+      return jsonResponse({}, 404);
+    });
+    render(<App />);
+    const item = await screen.findByRole("article", { name: "Discovery meeting" });
+    expect(within(item).getByRole("heading", { name: "Zoom needs a fresh source" })).toBeVisible();
+    expect(within(item).getByText(/newer Zoom delivery/)).toBeVisible();
+    expect(within(item).queryByRole("button", { name: "Retry import" })).not.toBeInTheDocument();
+    expect(within(item).getByRole("link", { name: "Add a fresh copy" })).toHaveAttribute("href", "#/?add=1");
+  });
+
   it("shows an assigned coaching action and lets the rep acknowledge without completing it", async () => {
     window.location.hash = "#/reviews";
     const action = { id: "coach-1", call_id: "call-1", call_name: "Pilot call", segment_idx: 0,
