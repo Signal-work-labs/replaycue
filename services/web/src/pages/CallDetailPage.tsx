@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { apiUrl } from "../api/client";
 import { api } from "../api/endpoints";
+import { CoachingActions } from "../components/CoachingActions";
 import { Chip } from "../components/Chip";
 import { ConfirmDialog, type ConfirmState } from "../components/ConfirmDialog";
 import {
@@ -658,6 +659,11 @@ export function CallDetailPage() {
           {actionError && <span className="msg error" role="alert">{actionError}</span>}
           {call.status === "done" && (
             <>
+              <button className="btn" type="button" onClick={() => {
+                const panel = document.getElementById("call-coaching-actions");
+                panel?.scrollIntoView({ block: "start" });
+                panel?.focus({ preventScroll: true });
+              }}>Coaching actions</button>
               <button className="btn" type="button" onClick={() => window.print()}>
                 Print
               </button>
@@ -1466,6 +1472,7 @@ export function CallDetailPage() {
         </>
       )}
 
+      {call.status === "done" && <CoachingActions key={call.id} call={call} />}
       <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
     </>
   );

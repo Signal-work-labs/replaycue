@@ -564,6 +564,34 @@ describe("ReplayCue React UI", () => {
     expect(attempts).toBe(2);
   });
 
+  it("shows an assigned coaching action and lets the rep acknowledge without completing it", async () => {
+    window.location.hash = "#/reviews";
+    const action = { id: "coach-1", call_id: "call-1", call_name: "Pilot call", segment_idx: 0,
+      evidence_start_s: 18, evidence_speaker: "Sam", evidence_text: "Above budget", evidence_available: true,
+      instruction: "Ask who approves the budget.", assignee: "rep@example.com", due_on: "2030-01-03",
+      status: "assigned", can_acknowledge: true, can_complete: false };
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/auth/me") return jsonResponse({ actor: "user:rep@example.com", org_id: "org-1", admin: false });
+      if (url === "/health") return jsonResponse({ status: "ok" });
+      if (url.startsWith("/v1/reviews?")) return jsonResponse({ calls: [], assignees: [], has_more: false });
+      if (url.startsWith("/v1/coaching-actions?")) return jsonResponse({ actions: [action], assignees: [], has_more: false });
+      if (url === "/v1/coaching-actions/coach-1" && init?.method === "PATCH") {
+        expect(JSON.parse(String(init.body))).toEqual({ action: "acknowledge" });
+        return jsonResponse({ ...action, status: "acknowledged", can_acknowledge: false });
+      }
+      return jsonResponse({}, 404);
+    });
+    render(<App />);
+    const actions = await screen.findByRole("region", { name: "Coaching actions" });
+    expect(await within(actions).findByText(action.instruction)).toBeVisible();
+    expect(within(actions).getByRole("link", { name: /Pilot call.*0:18/ })).toHaveAttribute("href", "#/calls/call-1?line=0");
+    expect(within(actions).queryByRole("button", { name: "Mark complete" })).not.toBeInTheDocument();
+    await userEvent.click(within(actions).getByRole("button", { name: "Acknowledge" }));
+    expect(await within(actions).findByText("Acknowledged")).toBeVisible();
+    expect(request.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+  });
+
   it("creates a purpose-scoped API key with an expiry and reveals it once", async () => {
     window.location.hash = "#/settings";
     let createdPayload: unknown = null;

@@ -438,3 +438,20 @@ export interface ConnectorImportRejection {
   failure_code: "invalid_payload" | "unsafe_recording_url" | "invalid_transcript";
   occurred_at: string;
 }
+
+export type CoachingAction = {
+  id: string;
+  call_id: string;
+  call_name: string;
+  segment_idx: number;
+  evidence_start_s: number;
+  evidence_speaker: string;
+  evidence_text: string;
+  evidence_available: boolean;
+  instruction: string;
+  assignee: string;
+  due_on: string;
+  status: "assigned" | "acknowledged" | "completed";
+  can_acknowledge: boolean;
+  can_complete: boolean;
+};

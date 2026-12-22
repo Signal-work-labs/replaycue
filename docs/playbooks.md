@@ -25,3 +25,7 @@ This release supports one workspace-wide playbook. Call-type and deal-stage-spec
 - `POST /v1/settings/playbook/preview` evaluates a draft against a finished call without changing it (workspace admin).
 - `DELETE /v1/settings/playbook` disables the active playbook (workspace admin).
 - `PUT /v1/calls/{call_id}/playbook-reviews/{criterion_key}` saves or removes a manager correction. The request includes the playbook `version`; stale-version writes are rejected.
+
+## Coaching actions
+
+From a completed call, a workspace admin can assign a transcript-linked practice task with a due date to an active member. The assignee acknowledges it in Review Inbox or on the call; a workspace admin can mark it complete afterward. The action is distinct from a review assignment and is visible only to its assignee and workspace admins. No email is sent. If the transcript changes, the original evidence stays visible without linking to a potentially different line. Deleting a call removes its coaching actions.

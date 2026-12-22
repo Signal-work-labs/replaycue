@@ -2386,3 +2386,18 @@ dialog.confirm-dialog .dialog-actions {
 .first-call-ready p { margin-bottom: 0; }
 .first-call-instructions { margin-top: 0; }
 @media (max-width: 620px) { .first-call-evidence { grid-template-columns: 1fr; } }
+
+.coaching-actions { margin-top: 20px; border-top: 3px solid var(--accent); }
+.coaching-heading h2 { margin: 0 0 4px; }
+.coaching-heading p { margin: 0 0 10px; }
+.coaching-form { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 14px; }
+.coaching-form summary { cursor: pointer; font-weight: 650; padding: 4px 0; }
+.coaching-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) minmax(0, 1fr); gap: 8px 12px; margin: 8px 0 12px; }
+.coaching-fields select, .coaching-fields input { min-width: 0; width: 100%; }
+.coaching-instruction { grid-column: 1 / -1; }
+.coaching-items { list-style: none; padding: 0; display: grid; gap: 10px; }
+.coaching-items li { border: 1px solid var(--line); background: var(--panel-alt); padding: 12px; border-radius: var(--radius); overflow-wrap: anywhere; }
+.coaching-item-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 6px; }
+.coaching-items blockquote { border-left: 2px solid var(--line-strong); margin: 8px 0; padding-left: 10px; color: var(--muted); }
+.coaching-state { color: var(--accent-light); background: var(--accent-soft); border-radius: 4px; padding: 2px 6px; font-size: .78rem; }
+@media (max-width: 640px) { .coaching-fields { grid-template-columns: minmax(0, 1fr); } }
