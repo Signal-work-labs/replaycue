@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/endpoints";
+import { CoachingActions } from "../components/CoachingActions";
 import { Chip } from "../components/Chip";
 import { useAuth } from "../context/AuthContext";
 import type { CallReview, ReviewInbox, ReviewUpdate, ReviewView } from "../types/api";
@@ -189,6 +190,7 @@ export function ReviewInboxPage() {
           )}
         </section>
       )}
+      <CoachingActions />
     </div>
   );
 }
