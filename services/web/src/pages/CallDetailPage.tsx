@@ -362,7 +362,8 @@ export function CallDetailPage() {
         <Link to="/" className="btn ghost">
           <BackIcon /> All calls
         </Link>
-        <p className="error">{error}</p>
+        <p className="error" role="alert">{error}</p>
+        <button className="btn" type="button" onClick={() => void loadCall()}>Check call status again</button>
       </>
     );
   }
@@ -687,10 +688,19 @@ export function CallDetailPage() {
               <Link to="/imports?status=failed">View failed imports and retry</Link>
             </>
           ) : (
-            <p>Transcribing and analyzing in the background. This page refreshes by itself.</p>
+            <div role="status">
+              <h2>{call.status === "queued" ? "Recording queued" : "Analyzing your recording"}</h2>
+              <p>{call.status === "queued" ? "Your upload is saved and waiting for transcription." : "ReplayCue is transcribing the audio and finding evidence."} This page updates automatically.</p>
+              <Link to="/imports">Open Imports</Link>
+            </div>
           )}
         </div>
       ) : (
+        <>
+        {searchParams.get("first") === "1" && <section className="panel first-call-ready">
+          <div><h2>Your first call is ready</h2><p>Choose an evidence quote to jump to the exact line in the transcript.</p></div>
+          <Link className="btn" to="/reviews">Open Review Inbox</Link>
+        </section>}
         <div className={`call-workspace call-review${expanded ? " expanded" : ""}`}>
           {/* Evidence first in both visual and keyboard order */}
           {!expanded && (
@@ -1453,6 +1463,7 @@ export function CallDetailPage() {
           </aside>
 
         </div>
+        </>
       )}
 
       <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />

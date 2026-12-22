@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { downloadCallsCsv } from "../api/client";
 import { api } from "../api/endpoints";
 import { AddCallPanel } from "../components/AddCallPanel";
+import { FirstCallGuide } from "../components/FirstCallGuide";
 import { Chip } from "../components/Chip";
 import { SearchIcon } from "../components/Icons";
 import { SavedCallViews, type CallFilters } from "../components/SavedCallViews";
@@ -32,14 +33,29 @@ export function CallsPage() {
   const [trackerFilter, setTrackerFilter] = useState("");
   const [trackers, setTrackers] = useState<string[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [showFirstCallForm, setShowFirstCallForm] = useState(false);
-  const showAdd = searchParams.get("add") === "1" || showFirstCallForm;
+  const [initialMode, setInitialMode] = useState<"upload" | "paste">("upload");
+  const showAdd = searchParams.get("add") === "1";
+  const addPanelRef = useRef<HTMLDivElement>(null);
+  const focusAdd = useRef(false);
+  const openAdd = (mode: "upload" | "paste") => {
+    setInitialMode(mode);
+    focusAdd.current = true;
+    const next = new URLSearchParams(searchParams);
+    next.set("add", "1");
+    setSearchParams(next, { replace: true });
+    if (showAdd && mode === initialMode) addPanelRef.current?.focus();
+  };
+  useEffect(() => {
+    if (showAdd && focusAdd.current) {
+      addPanelRef.current?.focus();
+      focusAdd.current = false;
+    }
+  }, [showAdd, initialMode]);
 
   const toggleAdd = () => {
     const next = new URLSearchParams(searchParams);
     if (showAdd) {
       next.delete("add");
-      setShowFirstCallForm(false);
     } else {
       next.set("add", "1");
     }
@@ -56,7 +72,6 @@ export function CallsPage() {
   const [searchError, setSearchError] = useState<string | null>(null);
 
   const pollRef = useRef<number | null>(null);
-  const autoOpenedEmpty = useRef(false);
   const requestVersion = useRef(0);
 
   const effectiveMeaning = Boolean(me?.semantic_search) && meaningMode;
@@ -96,10 +111,6 @@ export function CallsPage() {
       if (version !== requestVersion.current) return;
       setCalls(list);
       setCallsError(null);
-      if (!list.length && !hasFilters && !autoOpenedEmpty.current) {
-        autoOpenedEmpty.current = true;
-        setShowFirstCallForm(true);
-      }
       if (list.some((c) => c.status === "queued" || c.status === "processing")) {
         pollRef.current = window.setTimeout(() => {
           void loadCalls();
@@ -182,6 +193,7 @@ export function CallsPage() {
     }
   };
 
+  const firstReview = calls?.length === 0 && !callsError && !hasFilters && !query.trim() && !effectiveMeaning;
   let countLabel = "";
   if (effectiveMeaning) {
     if (debouncedQuery.trim() && hits) {
@@ -224,12 +236,13 @@ export function CallsPage() {
 
       {actionError && <p className="error">{actionError}</p>}
 
+      {firstReview && !showAdd && <FirstCallGuide onChoose={openAdd} />}
       {showAdd && (
-        <AddCallPanel
-          onAdded={() => {
+        <div ref={addPanelRef} tabIndex={-1} aria-label="Add call form">
+          <AddCallPanel key={initialMode} initialMode={initialMode} firstReview={firstReview} onAdded={() => {
             if (!effectiveMeaning) void loadCalls();
-          }}
-        />
+          }} />
+        </div>
       )}
 
       <section className="panel">
@@ -420,7 +433,7 @@ export function CallsPage() {
                     <td colSpan={6} className="empty">
                       {hasFilters
                         ? "No calls match."
-                        : "No calls yet. Add one to see its insights."}
+                        : "No calls yet. Your reviewed calls will appear here."}
                     </td>
                   </tr>
                 ) : (

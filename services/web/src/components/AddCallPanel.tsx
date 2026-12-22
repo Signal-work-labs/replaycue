@@ -6,11 +6,11 @@ import { UploadIcon } from "./Icons";
 
 type AddMode = "upload" | "paste";
 
-export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
+export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = false }: { onAdded: () => void; initialMode?: AddMode; firstReview?: boolean }) {
   const { handleAuthError } = useAuth();
   const navigate = useNavigate();
 
-  const [mode, setMode] = useState<AddMode>("upload");
+  const [mode, setMode] = useState<AddMode>(initialMode);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; isError: boolean }>({ text: "", isError: false });
 
@@ -41,7 +41,7 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
       return;
     }
     setBusy(true);
-    setMsg({ text: "Working…", isError: false });
+    setMsg({ text: "Uploading your recording…", isError: false });
     try {
       const form = new FormData();
       form.append("file", file);
@@ -49,14 +49,15 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
       form.append("rep_name", repName.trim());
       form.append("customer_name", customerName.trim());
       form.append("rep_channel", repChannel);
-      await api.uploadRecording(form);
+      const queued = await api.uploadRecording(form);
       if (fileRef.current) fileRef.current.value = "";
       setAudioName("");
       setMsg({
-        text: "Uploaded. Transcription runs in the background; the list updates by itself.",
+        text: "Uploaded. Opening the import status…",
         isError: false,
       });
       onAdded();
+      navigate(`/calls/${encodeURIComponent(queued.id)}${firstReview ? "?first=1" : ""}`);
     } catch (err) {
       if (!handleAuthError(err)) {
         setMsg({ text: err instanceof Error ? err.message : "Upload failed", isError: true });
@@ -69,7 +70,7 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
   const handlePaste = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setMsg({ text: "Working…", isError: false });
+    setMsg({ text: "Analyzing your transcript…", isError: false });
     try {
       const res = await api.analyzeText({
         call_id: textName.trim() || "pasted",
@@ -77,7 +78,7 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
       });
       setMsg({ text: "Analyzed.", isError: false });
       onAdded();
-      navigate(`/calls/${encodeURIComponent(res.id)}`);
+      navigate(`/calls/${encodeURIComponent(res.id)}${firstReview ? "?first=1" : ""}`);
     } catch (err) {
       if (!handleAuthError(err)) {
         setMsg({ text: err instanceof Error ? err.message : "Analysis failed", isError: true });
@@ -88,12 +89,14 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
   };
 
   const switchMode = (next: AddMode) => {
+    if (busy) return;
     setMode(next);
     setMsg({ text: "", isError: false });
   };
 
   return (
     <section className="panel add" aria-label="Add a call">
+      {firstReview && <p className="meta first-call-instructions">Add a call you have permission to review. A pasted transcript is ready after analysis; an upload is transcribed first.</p>}
       <div className="add-head">
         <div className="tabs" role="tablist" aria-label="Add call method">
           <button
@@ -102,6 +105,16 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
             className="tab"
             role="tab"
             aria-selected={mode === "upload"}
+            aria-controls={uploadTabId + "-panel"}
+            tabIndex={mode === "upload" ? 0 : -1}
+            disabled={busy}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? "upload" : event.key === "End" ? "paste" : "paste";
+              switchMode(next);
+              document.getElementById(next === "upload" ? uploadTabId : pasteTabId)?.focus();
+            }}
             onClick={() => switchMode("upload")}
           >
             Upload a recording
@@ -112,6 +125,16 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
             className="tab"
             role="tab"
             aria-selected={mode === "paste"}
+            aria-controls={pasteTabId + "-panel"}
+            tabIndex={mode === "paste" ? 0 : -1}
+            disabled={busy}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? "upload" : event.key === "End" ? "paste" : "upload";
+              switchMode(next);
+              document.getElementById(next === "upload" ? uploadTabId : pasteTabId)?.focus();
+            }}
             onClick={() => switchMode("paste")}
           >
             Paste a transcript
@@ -119,7 +142,7 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
         </div>
       </div>
 
-      <div role="tabpanel" aria-labelledby={uploadTabId} hidden={mode !== "upload"}>
+      <div id={uploadTabId + "-panel"} role="tabpanel" aria-labelledby={uploadTabId} hidden={mode !== "upload"}>
         <form onSubmit={handleUpload}>
           <div className="add-grid">
             <div className="dropzone">
@@ -206,7 +229,7 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
         </form>
       </div>
 
-      <div role="tabpanel" aria-labelledby={pasteTabId} hidden={mode !== "paste"}>
+      <div id={pasteTabId + "-panel"} role="tabpanel" aria-labelledby={pasteTabId} hidden={mode !== "paste"}>
         <form onSubmit={handlePaste}>
           <label htmlFor={textNameId} style={{ marginTop: 0 }}>
             Call name (optional)
@@ -233,7 +256,7 @@ export function AddCallPanel({ onAdded }: { onAdded: () => void }) {
         </form>
       </div>
 
-      <div className={msg.isError ? "msg error" : "msg"} role="status">
+      <div className={msg.isError ? "msg error" : "msg"} role={msg.isError ? "alert" : "status"}>
         {msg.text}
       </div>
     </section>
