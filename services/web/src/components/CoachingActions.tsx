@@ -10,6 +10,11 @@ export function CoachingActions({ call }: { call?: CallDetail }) {
   const callId = call?.id;
   const titleId = useId();
   const [data, setData] = useState<{ actions: CoachingAction[]; assignees: string[]; has_more: boolean }>();
+  const [filter, setFilter] = useState("open");
+  const now = new Date();
+  const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+  const queue = callId ? "all" : filter;
+  const cutoff = queue === "overdue" ? today : undefined;
   const [revision, reload] = useState(0);
   const [page, setPage] = useState(0);
   const [segment, setSegment] = useState("");
@@ -22,13 +27,13 @@ export function CoachingActions({ call }: { call?: CallDetail }) {
 
   useEffect(() => {
     let active = true;
-    api.coachingActions(callId, page * 25).then((value) => {
+    api.coachingActions(callId, page * 25, queue, cutoff).then((value) => {
       if (active) setData(value);
     }).catch((err) => {
       if (active && !handleAuthError(err)) setError(err instanceof Error ? err.message : "Could not load coaching actions.");
     });
     return () => { active = false; };
-  }, [callId, page, revision, handleAuthError]);
+  }, [callId, page, revision, queue, cutoff, handleAuthError]);
 
   const evidence = call?.segments.find((entry) => String(entry.id) === segment);
 
@@ -50,6 +55,7 @@ export function CoachingActions({ call }: { call?: CallDetail }) {
     try {
       const changed = await api.updateCoachingAction(id, action);
       setData((value) => value && { ...value, actions: value.actions.map((entry) => entry.id === id ? changed : entry) });
+      if (!callId && action === "complete") { setPage(0); reload((value) => value + 1); }
       setNotice(action === "acknowledge" ? "Action acknowledged." : "Action completed.");
     } catch (err) {
       if (!handleAuthError(err)) setError(err instanceof Error ? err.message : "Could not update the action.");
@@ -62,6 +68,17 @@ export function CoachingActions({ call }: { call?: CallDetail }) {
         <h2 id={titleId}>Coaching actions</h2>
         <p className="meta">{call ? "Turn one moment from the call into a specific practice task." : me?.admin ? "Track assigned practice separately from call reviews." : "Your private practice tasks, linked to the call moment."}</p>
       </div>
+      {!call && <label className="coaching-queue-filter">Show actions
+        <select value={filter} disabled={busy} onChange={(event) => {
+          setData(undefined); setError(""); setNotice(""); setPage(0); setFilter(event.target.value);
+        }}>
+          <option value="open">Open</option>
+          <option value="overdue">Overdue</option>
+          {me?.admin && <option value="ready">Ready to complete</option>}
+          <option value="completed">Completed</option>
+          <option value="all">All actions</option>
+        </select>
+      </label>}
       {me?.admin && call && data && <details className="coaching-form">
         <summary>Assign an action</summary>
         {data.assignees.length === 0 ? <p className="meta">Invite a workspace member in Settings before assigning an action.</p> : (
@@ -92,14 +109,14 @@ export function CoachingActions({ call }: { call?: CallDetail }) {
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="msg" role="status">{notice}</p>}
       {!data && !error && <p className="meta" role="status">Loading coaching actions…</p>}
-      {data?.actions.length === 0 && <p className="meta">No coaching actions {call ? "for this call" : "to show"}.</p>}
+      {data?.actions.length === 0 && <p className="meta">No coaching actions {call ? "for this call" : "match this filter"}.</p>}
       {data && data.actions.length > 0 && <ul className="coaching-items">
         {data.actions.map((item) => (
           <li key={item.id}>
             <div className="coaching-item-head"><strong>{item.instruction}</strong>
               <span className="coaching-state">{item.status === "assigned" ? "Assigned" : item.status === "acknowledged" ? "Acknowledged" : "Completed"}</span>
             </div>
-            <p className="meta">{item.assignee} · Due <time dateTime={item.due_on}>{item.due_on}</time></p>
+            <p className="meta">{item.assignee} · {item.status !== "completed" && item.due_on < today ? "Overdue since" : item.status !== "completed" && item.due_on === today ? "Due today:" : "Due"} <time dateTime={item.due_on}>{item.due_on}</time></p>
             {!item.evidence_available || (call && call.segments.find((line) => line.id === item.segment_idx)?.text !== item.evidence_text)
               ? <p className="meta">{fmtTime(item.evidence_start_s)} · {item.evidence_speaker} (original transcript)</p>
               : <Link to={`/calls/${encodeURIComponent(item.call_id)}?line=${item.segment_idx}`}>{item.call_name || "Open call"} · {fmtTime(item.evidence_start_s)} · {item.evidence_speaker}</Link>}

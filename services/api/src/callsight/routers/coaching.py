@@ -47,9 +47,13 @@ def public_action(row: dict, principal: Principal) -> dict:
 @router.get("/coaching-actions")
 def list_actions(
     call_id: UUID | None = None,
+    queue: Literal["all", "open", "overdue", "ready", "completed"] = "all",
+    today: date | None = None,
     offset: int = Query(0, ge=0, le=10000),
     principal: Principal = Depends(require_workspace),
 ) -> dict:
+    if queue == "overdue" and today is None:
+        raise HTTPException(status_code=422, detail="A local date is required for overdue actions")
     with store.connect(database_url(Settings.from_env())) as conn:
         if call_id and not conn.execute(
             "SELECT 1 FROM calls WHERE org_id = %s AND id = %s AND status = 'done'",
@@ -61,8 +65,13 @@ def list_actions(
             "JOIN calls c ON c.id = a.call_id AND c.org_id = a.org_id "
             "WHERE a.org_id = %s AND (%s OR %s = 'user:' || a.assignee) "
             "AND (%s::uuid IS NULL OR a.call_id = %s) "
+            "AND (%s = 'all' OR (%s = 'open' AND a.completed_at IS NULL) "
+            "OR (%s = 'overdue' AND a.completed_at IS NULL AND a.due_on < %s::date) "
+            "OR (%s = 'ready' AND a.completed_at IS NULL AND a.acknowledged_at IS NOT NULL) "
+            "OR (%s = 'completed' AND a.completed_at IS NOT NULL)) "
             "ORDER BY (a.completed_at IS NOT NULL), a.due_on, a.id LIMIT 26 OFFSET %s",
-            (principal.org_id, principal.admin, principal.subject, call_id, call_id, offset),
+            (principal.org_id, principal.admin, principal.subject, call_id, call_id,
+             queue, queue, queue, today, queue, queue, offset),
         ).fetchall()
         assignees = conn.execute(
             "SELECT email FROM workspace_members WHERE org_id = %s AND revoked_at IS NULL ORDER BY email",

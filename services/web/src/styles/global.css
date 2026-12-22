@@ -2404,3 +2404,6 @@ dialog.confirm-dialog .dialog-actions {
 .zoom-recovery { padding: 12px; border: 1px solid var(--line-strong); border-left: 3px solid var(--medium); background: var(--panel-alt); border-radius: var(--radius); margin: 9px 0 12px; }
 .zoom-recovery h3 { margin: 0 0 6px; }
 .zoom-recovery p { margin: 0 0 8px; color: var(--muted); max-width: 68ch; }
+
+.coaching-queue-filter { display: grid; gap: .375rem; margin: 0 0 1rem; max-width: 17rem; }
+.coaching-queue-filter select { width: 100%; min-height: 2.75rem; }

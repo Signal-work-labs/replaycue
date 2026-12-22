@@ -598,7 +598,10 @@ describe("ReplayCue React UI", () => {
       if (url === "/auth/me") return jsonResponse({ actor: "user:rep@example.com", org_id: "org-1", admin: false });
       if (url === "/health") return jsonResponse({ status: "ok" });
       if (url.startsWith("/v1/reviews?")) return jsonResponse({ calls: [], assignees: [], has_more: false });
-      if (url.startsWith("/v1/coaching-actions?")) return jsonResponse({ actions: [action], assignees: [], has_more: false });
+      if (url.startsWith("/v1/coaching-actions?")) {
+        const params = new URLSearchParams(url.split("?")[1]);
+        return jsonResponse({ actions: params.get("queue") === "completed" ? [] : [action], assignees: [], has_more: false });
+      }
       if (url === "/v1/coaching-actions/coach-1" && init?.method === "PATCH") {
         expect(JSON.parse(String(init.body))).toEqual({ action: "acknowledge" });
         return jsonResponse({ ...action, status: "acknowledged", can_acknowledge: false });
@@ -613,6 +616,8 @@ describe("ReplayCue React UI", () => {
     await userEvent.click(within(actions).getByRole("button", { name: "Acknowledge" }));
     expect(await within(actions).findByText("Acknowledged")).toBeVisible();
     expect(request.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+    await userEvent.selectOptions(within(actions).getByLabelText("Show actions"), "completed");
+    expect(await within(actions).findByText("No coaching actions match this filter.")).toBeVisible();
   });
 
   it("creates a purpose-scoped API key with an expiry and reveals it once", async () => {
