@@ -139,3 +139,34 @@ override. Any changed, new, missing or unknown migration blocks this path (even
 apparently additive SQL); recover by a reviewed forward fix or a tested restore.
 Exact rollback of the proxy, database, object store or other services is outside
 this API/worker planner. Use that stack's separate change and recovery procedure.
+
+## Dependency maintenance
+
+The default Python 3.12 ASR image and CI use hash-verified requirements files. The
+application package is built offline with the locked setuptools version, and
+the default image uses digest-pinned Node and Python bases. Optional custom
+Docker extras (including diarization with its separate PyTorch CPU index) still
+use their existing installer and are **not** covered by the default ASR lock or
+candidate image scan. Do not treat those custom builds as verified by this CI.
+
+To regenerate the locks, review changes to all four files and run the same CI
+before merging. From the repository root:
+
+```sh
+cd services/api
+uv pip compile --no-header --universal --python-version 3.12 --extra asr --generate-hashes pyproject.toml -o requirements-asr.txt
+uv pip compile --no-header --universal --python-version 3.12 --extra dev --generate-hashes pyproject.toml -o requirements-dev.txt
+printf 'setuptools>=77\n' | uv pip compile --no-header --universal --python-version 3.12 --generate-hashes - -o requirements-build.txt
+printf 'pip-audit==2.10.1\n' | uv pip compile --no-header --universal --python-version 3.12 --generate-hashes - -o requirements-audit.txt
+```
+
+PR CI and a weekly default-branch run audit pinned Python dependencies (any
+reported vulnerability fails), npm dependencies (moderate or higher fails), and
+the exact locally built ARM64 API/worker image (high/critical vulnerabilities
+fail). Scanner errors also fail. Grype is fetched from its official release and
+checked against the pinned SHA-256 before execution; update its version and
+checksum together after reviewing the official release. These checks do not
+publish or deploy images. Dependabot is configured for reviewable weekly
+dependency-update PRs; GitHub repository security settings are unchanged.
+Do not bypass or auto-merge failed security checks. These gates detect known
+advisories only, not every possible flaw.
