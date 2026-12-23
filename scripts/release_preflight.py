@@ -23,8 +23,39 @@ migrations = {p.name[:-4]: hashlib.sha256(p.read_bytes()).hexdigest()
 assert migrations, "no bundled migrations"
 if mode == "worker":
     assert os.access(Path.home() / ".cache", os.W_OK), "cache directory is not writable"
-    import faster_whisper
+    import faster_whisper, struct, tempfile, wave
+    import av
+    import numpy as np
+    from callsight.providers.whisper_asr import WhisperASR, decode_recording
     assert shutil.which("python")
+    # Check the real audio decoder without network access or downloading a model.
+    assert tuple(map(int, av.__version__.split(".")[:2])) >= (19, 1), av.__version__
+    ffmpeg_version = re.match(r"^(\d+)\.(\d+)(?:[.\-+]|$)", av.ffmpeg_version_info)
+    assert ffmpeg_version and tuple(map(int, ffmpeg_version.groups())) >= (9, 1), av.ffmpeg_version_info
+    with tempfile.TemporaryDirectory() as temp:
+        for channels in (1, 2):
+            path = str(Path(temp) / f"test-{channels}.wav")
+            signal = (8192, -4096)[:channels]
+            with wave.open(path, "wb") as audio:
+                audio.setnchannels(channels)
+                audio.setsampwidth(2)
+                audio.setframerate(8000)
+                audio.writeframes(struct.pack("<" + "h" * channels, *signal) * 4000)
+            stereo, decoded = decode_recording(path)
+            assert stereo == (channels == 2) and len(decoded) == channels
+            for samples, expected in zip(decoded, signal):
+                assert samples.shape == (8000,) and samples.dtype == np.float32
+                assert samples.flags.c_contiguous
+                assert np.allclose(samples[100:-100], expected / 32768, atol=0.005)
+            # Transcription entrypoint must hand numeric arrays to Whisper, not a file.
+            asr = object.__new__(WhisperASR)
+            asr._diarizer = None
+            def fake_transcribe(samples):
+                assert samples.shape == (8000,) and samples.dtype == np.float32
+                return [(0.0, "test speech")]
+            asr._transcribe = fake_transcribe
+            transcript = asr.transcribe(path, "smoke")
+            assert transcript.stereo == stereo and len(transcript.segments) == channels
 if mode == "api":
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "callsight.api:app",
                                "--host", "127.0.0.1", "--port", "8000"],

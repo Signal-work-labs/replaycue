@@ -143,7 +143,7 @@ this API/worker planner. Use that stack's separate change and recovery procedure
 ## Dependency maintenance
 
 The default Python 3.12 ASR image and CI use hash-verified requirements files. The
-application package is built offline with the locked setuptools version, and
+application package is built offline with locked pip and setuptools versions, and
 the default image uses digest-pinned Node and Python bases. Optional custom
 Docker extras (including diarization with its separate PyTorch CPU index) still
 use their existing installer and are **not** covered by the default ASR lock or
@@ -156,7 +156,7 @@ before merging. From the repository root:
 cd services/api
 uv pip compile --no-header --universal --python-version 3.12 --extra asr --generate-hashes pyproject.toml -o requirements-asr.txt
 uv pip compile --no-header --universal --python-version 3.12 --extra dev --generate-hashes pyproject.toml -o requirements-dev.txt
-printf 'setuptools>=77\n' | uv pip compile --no-header --universal --python-version 3.12 --generate-hashes - -o requirements-build.txt
+printf 'setuptools>=77\npip==26.3.1\n' | uv pip compile --no-header --universal --python-version 3.12 --generate-hashes - -o requirements-build.txt
 printf 'pip-audit==2.10.1\n' | uv pip compile --no-header --universal --python-version 3.12 --generate-hashes - -o requirements-audit.txt
 ```
 
@@ -170,3 +170,14 @@ publish or deploy images. Dependabot is configured for reviewable weekly
 dependency-update PRs; GitHub repository security settings are unchanged.
 Do not bypass or auto-merge failed security checks. These gates detect known
 advisories only, not every possible flaw.
+
+The worker uses PyAV 19.1 (official wheels bundle FFmpeg 9.1) to address
+FFmpeg 8.1.3 findings including CVE-2026-135736. Faster-whisper 1.2.1
+has not released its PyAV 19 compatibility fix, so the worker decodes
+directly to 16 kHz arrays and passes those to Whisper. The candidate
+smoke test verifies mono and stereo waveform decoding and verifies that
+the transcription entrypoint passes numerical arrays, without downloading
+a model. Optional ASR now requires Python 3.12+; text-only Python 3.10
+support is unchanged. This removes the identified older FFmpeg wheel
+but does not imply that every FFmpeg or Debian advisory is resolved.
+Any remaining high/critical findings still block candidate CI.

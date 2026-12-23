@@ -65,29 +65,29 @@ argon2-cffi-bindings==26.2.0 \
 authlib==1.9.12 \
     --hash=sha256:a280b16ca395aedf037c8e0137349f2302369a8f0b07b66cf184c9b10f7108e0 \
     --hash=sha256:b963a6dec9d0412ec1566432083d2772c7b06e6fc617192043381a031386b44e
-    # via callsight (services/api/pyproject.toml)
-av==18.1.1 \
-    --hash=sha256:113566c5e6e4b704816f2a435d43b5949ec8b73879c300c1c275a7877e7e5941 \
-    --hash=sha256:16d0a9c9d75579bed9156319cd60dd447c4c56819bb6c1e0aa13ca232e317064 \
-    --hash=sha256:22c93e65736010adcf0c0b59465702ee49b424dbfa0b6516773d2437f1774f5d \
-    --hash=sha256:2e364c39521e10a1599c3cffad3f1039999fe727f56bd8545746beb311a060a2 \
-    --hash=sha256:2f93f859e0705abe2958889ef08699db44a3ff11964e1bbe2a6beb95a680e248 \
-    --hash=sha256:3c6525453c7b574480c3542d578da76408efe94231e06d78dba120672d94be3f \
-    --hash=sha256:41159fc3729e298c561a9832b6bf06415d6779d56b24705fc807955ecc5857d5 \
-    --hash=sha256:86564224ad0029241181db8721093b8858d914ac0218cbe61c5575a172c4d80b \
-    --hash=sha256:8a04b37ecb742a7a76cc188ad4db2f8534ca03c61ad9e3c6d84ce122be5c1496 \
-    --hash=sha256:8a9f58af80c04cac387dc9ae420807f1d053fb6b40e248334c8e45bcf7d2fdcd \
-    --hash=sha256:93eeef6535bdb7d25c4ebf5b603693cb4f47c653d281d48e4306e8bca507cd7b \
-    --hash=sha256:976135ca19c2f4dbd7bb9a1021d778e96f31a4d6ca8bb8ac71b159cd3f2c56f7 \
-    --hash=sha256:99c8f12ad952f86376b80e3d3dbb792d76036018d3e25233c34d5f225faf55e1 \
-    --hash=sha256:a01e0867ea2663701cfc5d2d335745ab2089d10a3ef4bba5cbe12e27bd09cf4c \
-    --hash=sha256:b0363a64359410d9ad359c2793b77f605837998b738ca531a6708efe31840395 \
-    --hash=sha256:bf001d2390ac0f7d58b252109e130b2042da0bdcd887c0e41425b96dd9859f32 \
-    --hash=sha256:c3a3bb19b3d570fada856e58a67628436e0530d65f8668a45c8c22dfed699b7a \
-    --hash=sha256:e0b7d988e5013866426fb6ab5b06c7797f80d6e2c04ff72aaf71121e93d5a670 \
-    --hash=sha256:e3bddd6bb9873e87e9e9217e2ebc454700a67b0728368901620fc7ae86d601d7
+    # via callsight (pyproject.toml)
+av==19.1.0 \
+    --hash=sha256:021cf07707dc46d9ca5ad5827b9aaecb790e7ed700ac7d93e5bf29940569605c \
+    --hash=sha256:08f65c244f6101d295d0562d7fccec842322c6835559054408d5a07a47b85bd7 \
+    --hash=sha256:10cef4b8049bf7d77942e8c16e0a3aec8fd31c38df6c1eb9eee3756d9f05ace5 \
+    --hash=sha256:11b038fd6a842030fb7d2bc9bb43c1fe3fe57009f98fe7c9ac9a5c26e1c4c190 \
+    --hash=sha256:13cc54108dbbc010a15d94692319dd4184ec21cba46616f0517bf589dbdf8143 \
+    --hash=sha256:319f41e81f0675dd3bdfe18074e07469fa9a8a85cbdb255a0abd27738f5bc02e \
+    --hash=sha256:488f6867ac51c1adc273fa239879156976a04d708591bb34efae399247685d8f \
+    --hash=sha256:5e3f2e87b4ece592a9df80081a97ec0baf549474d55011a287ea113420e2e10a \
+    --hash=sha256:7a0a7e9260bcae6d8691db2234f7dda2384cdcc03181b0601b9be0522c0a5112 \
+    --hash=sha256:7ea3e6954b0231e8cc1f968c31d6b236f6b0ff0b7f21705e6122f23828ec8558 \
+    --hash=sha256:ad3b5d28670c1fe1ea8d4754f723ed9a05748fc882ff1af41455c9c76e6262b8 \
+    --hash=sha256:af06f019cb7522588f6373ca8597bb0ac08e17b89cb1967fb408195414f22f8a \
+    --hash=sha256:b12898d1d6179ebd544e9b10b857396f9656cb654c3c2ae0056772c06c10ddf0 \
+    --hash=sha256:bd8847508982111a83213089410682c4bd787c72ad0661a9fb29077d87d7f17e \
+    --hash=sha256:d3015d48cbd51c52c5b861a8c58209e854a3dd8f619e9635cc7fc61916b63c04 \
+    --hash=sha256:d448f2f669d56cf205495429484bdd4ce6c4e838f7efee74695691e5de1700ff \
+    --hash=sha256:dbd2f029659b1fa64ca56f4b6202829d344e9fd30714c6f1006013ae45f46685 \
+    --hash=sha256:e4fb20a760c25339253716d4b5e726bbd5a6d0738116a97cc944378f42086940 \
+    --hash=sha256:e92c78db0059ae11956c4f54c9e6109e382c848c3989eec648988a36159881c5
     # via
-    #   callsight (services/api/pyproject.toml)
+    #   callsight (pyproject.toml)
     #   faster-whisper
 certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
@@ -274,7 +274,7 @@ cryptography==51.0.1 \
     --hash=sha256:f9c18c710877eb0207015c39cc5bb13d923072e3410fa21c0f8dbccd78ca4ef7 \
     --hash=sha256:fe98363c62de07fa9ac1644432df4981eeefede15d14284b75dd365493b0a4dd
     # via
-    #   callsight (services/api/pyproject.toml)
+    #   callsight (pyproject.toml)
     #   authlib
     #   joserfc
 ctranslate2==4.9.4 \
@@ -336,10 +336,10 @@ ctranslate2==4.9.4 \
 fastapi==0.168.3 \
     --hash=sha256:8e53f25ff06f116f30b2478938bce798b8456b2c0ae0d3ef91939ae423226fcb \
     --hash=sha256:cf94ae7ed632d1aefcd67c57367eef87550e553be913298775648f731fcc6c02
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 faster-whisper==1.2.1 \
     --hash=sha256:79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 filelock==4.7.0 \
     --hash=sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b \
     --hash=sha256:e8bd243a446fc6d5b72beaf66ea9c8fe861b9c9282cd22866c41e9899182c076
@@ -509,7 +509,7 @@ httptools==0.9.0 \
 httpx==0.29.0 \
     --hash=sha256:6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1 \
     --hash=sha256:700928ee6c1f4213795e67c47eba8f8553639069fea89199f71d654e38edc593
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 httpx2==2.18.1 \
     --hash=sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372 \
     --hash=sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6
@@ -534,7 +534,7 @@ idna==3.22 \
 itsdangerous==2.2.0 \
     --hash=sha256:c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef \
     --hash=sha256:e0050c0b7da1eea53ffaf149c0cfbb5c6e2e2b69c4bef22c81fa6eb73e5f6173
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 joserfc==1.8.0 \
     --hash=sha256:176b836ac7ed9a46a88629e24076314b475f33a75d0bad7f26146e572eed7c79 \
     --hash=sha256:cbf03cb2c6db8cc5289f1ef8718842e53dba244b4c0de5fefa0c0eaee4bde8db
@@ -542,7 +542,7 @@ joserfc==1.8.0 \
 minio==7.2.20 \
     --hash=sha256:95898b7a023fbbfde375985aa77e2cd6a0762268db79cf886f002a9ea8e68598 \
     --hash=sha256:eb33dd2fb80e04c3726a76b13241c6be3c4c46f8d81e1d58e757786f6501897e
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 numpy==2.5.5 \
     --hash=sha256:08f1b9abf1707fa89c125aaa17e78389c063fb20ce37a141b47821e996f4a1db \
     --hash=sha256:095113ee2ceab6a9501b184eff5ea806973d3a63d74a8cbc15e4911e754da9c1 \
@@ -662,7 +662,7 @@ protobuf==7.37.1 \
 psycopg==3.3.10 \
     --hash=sha256:29583a16c32c3472839df753e4297ce1b02511b3b0204d7f8e90c53de6a1d972 \
     --hash=sha256:a0c6910e905c0bf28ece8a5c6374ecacdb21c32938dc376090add4b59b433440
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 psycopg-binary==3.3.10 ; implementation_name != 'pypy' \
     --hash=sha256:01925fafcb837c7cd85863918c691f7dd38cabeda33ca68dc555c129591e2887 \
     --hash=sha256:0337fd690ffd6f1ed4086b4f5325cc93079f477ebf802321f41df5a84843745d \
@@ -925,7 +925,7 @@ python-dotenv==1.2.4 \
 python-multipart==0.0.37 \
     --hash=sha256:d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd \
     --hash=sha256:fb853e2f2e160cd6139a296c638bb656ab78c5fd37ae07b73e50801b7d936808
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 pyyaml==6.0.5 \
     --hash=sha256:00c1e74dbc5ce2b78be70ec547d311b31b7598f8eb5b0375a5925431f7e6e71b \
     --hash=sha256:01bc28a0460b74fb5125d953cb8fcbccb5ecf56e8d8774d9f0f9e9e366181fb5 \
@@ -1081,7 +1081,7 @@ urllib3==2.8.1 \
 uvicorn==0.58.0 \
     --hash=sha256:438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e \
     --hash=sha256:fa388b2da85283ab6fe2d656cff2c5e067c510b10db907ef71b5903deca4c62f
-    # via callsight (services/api/pyproject.toml)
+    # via callsight (pyproject.toml)
 uvloop==0.24.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32' \
     --hash=sha256:021c94e41ec70a78f3d4f473e537291d01e2908fe1f73bd2c242d7bc0c469bf2 \
     --hash=sha256:06e00a1e65db34189c5ad61e6242a8a4584b0c3c40f1af10896559cedc6b6fa6 \
