@@ -1,0 +1,38 @@
+name: Experimental ASR (not a release)
+on:
+  pull_request:
+    paths:
+      - "experiments/ffmpeg-free-asr/**"
+      - ".github/workflows/asr-experiment.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  decoder-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
+        with:
+          persist-credentials: false
+      - name: Build locked decoder and verify synthetic contracts
+        working-directory: experiments/ffmpeg-free-asr
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 build --manifest-path decoder/Cargo.toml --release --locked --features opus
+          ldd decoder/target/release/replaycue-audio-decode | tee links.txt
+          if grep -Ei 'libav(codec|format|util|filter|device)|libsw(resample|scale)|ffmpeg' links.txt; then exit 1; fi
+          REPLAYCUE_DECODER="$PWD/decoder/target/release/replaycue-audio-decode" python3 -m unittest discover -v
+
+  experimental-dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # pinned
+        with:
+          persist-credentials: false
+      - name: Block every known advisory in experimental dependency set
+        run: python3 experiments/ffmpeg-free-asr/security_check.py
