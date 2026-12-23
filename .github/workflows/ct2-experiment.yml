@@ -1,0 +1,89 @@
+name: Direct CTranslate2 experiment (not a release)
+on:
+  pull_request:
+    paths:
+      - "experiments/direct-ct2-asr/**"
+      - "experiments/ffmpeg-free-asr/decoder/**"
+      - ".github/workflows/ct2-experiment.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 experiments/direct-ct2-asr/security_check.py
+  arm64-offline-inference:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build locked Rust decoder
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 build --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --release --locked --features opus
+      - name: Fetch pinned model and public test fixture (no execution)
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/ct2-assets"
+          mkdir -p "$assets/model" "$RUNNER_TEMP/vad-wheel"
+          for f in config.json model.bin tokenizer.json vocabulary.txt; do
+            curl -fLSs --retry 3 --max-time 180 "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/$f" -o "$assets/model/$f"
+          done
+          curl -fLSs --retry 3 https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/tests/jfk.flac -o "$assets/jfk.flac"
+          echo "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715  $assets/jfk.flac" | sha256sum -c -
+          # Download the already locked wheel only to extract its VAD data.
+          # Never install faster-whisper or PyAV into this candidate.
+          python3 -m pip download --no-deps --require-hashes --only-binary=:all: -r experiments/direct-ct2-asr/requirements-vad-source.txt -d "$RUNNER_TEMP/vad-wheel"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, zipfile, hashlib
+          temp = Path(os.environ["RUNNER_TEMP"])
+          wheels = list((temp/"vad-wheel").glob("*.whl"))
+          assert len(wheels)==1
+          with zipfile.ZipFile(wheels[0]) as wheel:
+              name = "faster_whisper/assets/silero_vad_v6.onnx"
+              assert wheel.getinfo(name).file_size < 5*1024*1024
+              data = wheel.read(name)
+              assert hashlib.sha256(data).hexdigest()=="4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+              (temp/"ct2-assets/vad.onnx").write_bytes(data)
+          PY
+          chmod -R a+rX "$assets"
+      - name: Build isolated ARM64 candidate
+        run: |
+          set -euo pipefail
+          ctx="$RUNNER_TEMP/ct2-image"
+          mkdir -p "$ctx"
+          cp experiments/direct-ct2-asr/{Dockerfile,requirements.txt,direct.py,test_direct.py,test_decoder.py} "$ctx/"
+          cp services/api/requirements-build.txt "$ctx/"
+          cp experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$ctx/decoder"
+          docker build --tag replaycue-ct2-experiment "$ctx"
+      - name: Verify absence of FFmpeg linkage and run actual inference without network
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m replaycue-ct2-experiment sh -ec '
+            ldd /usr/local/bin/replaycue-audio-decode
+            find /opt/venv -type f \( -name "*.so" -o -name "*.so.*" \) -exec ldd {} \; 2>/dev/null
+          ' > "$RUNNER_TEMP/links.txt"
+          if grep -Ei 'libav(codec|format|util|filter|device)|libsw(resample|scale)|ffmpeg|not found' "$RUNNER_TEMP/links.txt"; then exit 1; fi
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g --cpus 2 --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
+            --mount "type=bind,src=$RUNNER_TEMP/ct2-assets,dst=/fixtures,readonly" \
+            -e REPLAYCUE_MODEL=/fixtures/model -e REPLAYCUE_VAD=/fixtures/vad.onnx \
+            -e REPLAYCUE_SPEECH_FIXTURE=/fixtures/jfk.flac -e REPLAYCUE_DECODER=/usr/local/bin/replaycue-audio-decode replaycue-ct2-experiment
+      - name: Scan exact candidate image without exceptions
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          curl -fLSs --retry 3 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz -o "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          "$dir/grype" docker:replaycue-ct2-experiment --fail-on medium
