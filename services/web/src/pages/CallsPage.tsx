@@ -210,7 +210,7 @@ export function CallsPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Calls</h1>
+        <div className="page-title"><h1>Call library</h1><p>Search recordings and transcripts, filter by review status, or add a call.</p></div>
         {countLabel && <span className="count">{countLabel}</span>}
         <span className="spacer" />
         {!effectiveMeaning && me?.admin && (
