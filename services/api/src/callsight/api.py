@@ -142,6 +142,16 @@ if _assets_dir.is_dir():
     app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
 
 
+# Serve exactly the checked-in, fictional landing-page illustration. Do not mount
+# a general-purpose image directory or expose uploaded call recordings.
+@app.get("/images/replaycue-call.png", include_in_schema=False)
+def landing_preview_image() -> FileResponse:
+    path = _static_dir() / "images" / "replaycue-call.png"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Landing preview not found")
+    return FileResponse(path, media_type="image/png")
+
+
 @app.get("/robots.txt", include_in_schema=False)
 def robots() -> FileResponse:
     path = _static_dir() / "robots.txt"

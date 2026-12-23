@@ -88,6 +88,15 @@ def test_ui_serves_built_react_assets():
         assert asset_res.status_code == 200
 
 
+def test_public_landing_preview_image_is_explicitly_allowlisted():
+    response = client.get("/images/replaycue-call.png")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/png")
+    assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert client.get("/images/anything-else.png").status_code == 404
+    assert client.get("/images/../v1/calls").status_code == 401
+
+
 def test_cors_origins_setting():
     from callsight.config import Settings
 
