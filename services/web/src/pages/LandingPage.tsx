@@ -36,7 +36,7 @@ export function LandingPage() {
       <nav className="landing-nav" aria-label="Product">
         <a href="#features" onClick={(event) => scrollToSection(event, "features")}>Features</a>
         <a href="#self-hosted" onClick={(event) => scrollToSection(event, "self-hosted")}>Self-hosted</a>
-        <a href="https://github.com/de-ansh/replaycue">GitHub</a>
+        <a href="https://github.com/Signal-work-labs/replaycue">GitHub</a>
         <Link className="landing-nav-signin" to="/signin">Sign in <span aria-hidden="true">↗</span></Link>
       </nav>
 
@@ -50,7 +50,7 @@ export function LandingPage() {
           </p>
           <div className="landing-actions">
             <Link className="landing-primary" to="/signin">Sign in to your workspace <span aria-hidden="true">→</span></Link>
-            <a className="landing-secondary" href="https://github.com/de-ansh/replaycue">Explore the open-source project</a>
+            <a className="landing-secondary" href="https://github.com/Signal-work-labs/replaycue">Explore the open-source project</a>
           </div>
           <p className="landing-access-note">ReplayCue is currently available to invited workspaces.</p>
         </div>
@@ -98,7 +98,7 @@ export function LandingPage() {
             handing their recordings to another hosted platform. Run it yourself and configure
             the analysis models that suit your needs.
           </p>
-          <a href="https://github.com/de-ansh/replaycue/blob/main/docs/deployment.md">Read the deployment guide <span aria-hidden="true">→</span></a>
+          <a href="https://github.com/Signal-work-labs/replaycue/blob/main/docs/deployment.md">Read the deployment guide <span aria-hidden="true">→</span></a>
         </div>
         <div className="landing-code-card" aria-label="ReplayCue deployment">
           <div className="landing-code-top"><span /><span /><span /> <small>YOUR INFRASTRUCTURE</small></div>
@@ -114,7 +114,7 @@ export function LandingPage() {
 
       <footer className="landing-footer">
         <span>ReplayCue <span aria-hidden="true">·</span> Open-source sales call intelligence</span>
-        <div><a href="https://github.com/de-ansh/replaycue">GitHub</a><Link to="/signin">Workspace sign in</Link></div>
+        <div><a href="https://signalworklabs.dev/products/replaycue/">Product overview</a><a href="https://github.com/Signal-work-labs/replaycue">GitHub</a><Link to="/signin">Workspace sign in</Link></div>
       </footer>
     </div>
   );

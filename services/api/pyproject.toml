@@ -38,7 +38,7 @@ callsight = "callsight.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-callsight = ["migrations/*.sql", "static/*", "static/assets/*", "demo/*.txt"]
+callsight = ["migrations/*.sql", "static/*", "static/assets/*", "static/images/replaycue-call.png", "demo/*.txt"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

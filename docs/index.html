@@ -9,7 +9,12 @@
 <meta property="og:title" content="ReplayCue — Self-hosted sales call intelligence">
 <meta property="og:url" content="https://replaycue.signalworklabs.dev/">
 <meta property="og:description" content="Self-hosted call intelligence: every insight linked to the transcript line behind it.">
-<meta property="og:image" content="https://replaycue.signalworklabs.dev/images/replaycue-call.png">
+<meta property="og:image" content="https://signal-work-labs.github.io/replaycue/images/replaycue-call.png">
+<meta property="og:image:width" content="1440">
+<meta property="og:image:height" content="960">
+<meta property="og:image:alt" content="Fictional ReplayCue review with transcript evidence">
+<meta name="twitter:image" content="https://signal-work-labs.github.io/replaycue/images/replaycue-call.png">
+<meta name="twitter:image:alt" content="Fictional ReplayCue review with transcript evidence">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="images/replaycue-mark.svg" type="image/svg+xml">
 <style>
@@ -80,7 +85,7 @@
       <a class="hide-sm" href="#features">Features</a>
       <a class="hide-sm" href="#accuracy">Accuracy</a>
       <a href="#start">Quick start</a>
-      <a href="https://github.com/de-ansh/replaycue">GitHub</a>
+      <a href="https://github.com/Signal-work-labs/replaycue">GitHub</a>
       <a href="https://replaycue.signalworklabs.dev/#/signin">Sign in</a>
     </nav>
   </div>
@@ -94,7 +99,7 @@
       and missing next steps, then takes you straight to the transcript line behind each finding.</p>
     <div class="btns">
       <a class="btn primary" href="#start">Run the demo locally</a>
-      <a class="btn" href="https://github.com/de-ansh/replaycue">View on GitHub</a>
+      <a class="btn" href="https://github.com/Signal-work-labs/replaycue">View on GitHub</a>
     </div>
   </div>
 
@@ -151,7 +156,7 @@
         </table>
       </div>
       <p class="note">"Doubts the need" objections are not reported yet: no model tried gets them right often enough.
-        Method and every miss: <a href="https://github.com/de-ansh/replaycue/blob/main/evals/README.md">evals/README.md</a>.</p>
+        Method and every miss: <a href="https://github.com/Signal-work-labs/replaycue/blob/main/evals/README.md">evals/README.md</a>.</p>
     </div>
   </section>
 
@@ -159,12 +164,12 @@
     <div class="wrap">
       <h2>Quick start</h2>
       <p class="sub">Needs Docker. Loads six example calls and prints an API key.</p>
-<pre><code>git clone https://github.com/de-ansh/replaycue.git && cd replaycue
+<pre><code>git clone https://github.com/Signal-work-labs/replaycue.git && cd replaycue
 docker compose up --build -d
 docker compose exec api python -m callsight.admin demo</code></pre>
       <p class="note">Open <code>http://localhost:8000</code>, paste the key, and click any insight's quote to jump to the line.
         For production (TLS, backups, upgrades) see the
-        <a href="https://github.com/de-ansh/replaycue/blob/main/docs/deployment.md">deployment guide</a>.</p>
+        <a href="https://github.com/Signal-work-labs/replaycue/blob/main/docs/deployment.md">deployment guide</a>.</p>
     </div>
   </section>
 
@@ -177,7 +182,7 @@ docker compose exec api python -m callsight.admin demo</code></pre>
         <li>English only for the rules; Whisper and the LLM handle more languages.</li>
         <li>Run it behind a reverse proxy for TLS and rate limiting.</li>
       </ul>
-      <p class="note">See the <a href="https://github.com/de-ansh/replaycue/blob/main/docs/roadmap.md">roadmap</a>.
+      <p class="note">See the <a href="https://github.com/Signal-work-labs/replaycue/blob/main/docs/roadmap.md">roadmap</a>.
         Labelled real calls (consented and anonymized) are the most useful contribution.</p>
     </div>
   </section>
@@ -186,9 +191,9 @@ docker compose exec api python -m callsight.admin demo</code></pre>
 <footer>
   <div class="wrap">
     <span>ReplayCue · Apache-2.0</span>
-    <span><a href="https://github.com/de-ansh/replaycue">GitHub</a> ·
-      <a href="https://github.com/de-ansh/replaycue/blob/main/SECURITY.md">Security</a> ·
-      <a href="https://github.com/de-ansh/replaycue/issues">Issues</a></span>
+    <span><a href="https://signalworklabs.dev/products/replaycue/">Product overview</a> · <a href="https://github.com/Signal-work-labs/replaycue">GitHub</a> ·
+      <a href="https://github.com/Signal-work-labs/replaycue/blob/main/SECURITY.md">Security</a> ·
+      <a href="https://github.com/Signal-work-labs/replaycue/issues">Issues</a></span>
   </div>
 </footer>
 </body>
