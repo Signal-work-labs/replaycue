@@ -144,7 +144,7 @@ this API/worker planner. Use that stack's separate change and recovery procedure
 
 The default Python 3.12 ASR image and CI use hash-verified requirements files. The
 application package is built offline with locked pip and setuptools versions, and
-the default image uses digest-pinned Node and Python bases. Optional custom
+the default image uses digest-pinned Node and Ubuntu Noble bases with Ubuntu's signed Python 3.12 packages in an isolated virtual environment. Optional custom
 Docker extras (including diarization with its separate PyTorch CPU index) still
 use their existing installer and are **not** covered by the default ASR lock or
 candidate image scan. Do not treat those custom builds as verified by this CI.
@@ -181,3 +181,14 @@ a model. Optional ASR now requires Python 3.12+; text-only Python 3.10
 support is unchanged. This removes the identified older FFmpeg wheel
 but does not imply that every FFmpeg or Debian advisory is resolved.
 Any remaining high/critical findings still block candidate CI.
+
+
+Ubuntu Noble was selected because Ubuntu reports patches for the critical
+Perl CVE-2026-151128 and CVE-2026-151129 in 5.38.2-3.2ubuntu0.9. The image
+installs signed package upgrades and refuses a present older perl-base;
+the ARM64 candidate probe checks Python, glibc, appuser ownership, workdir,
+home and dependency integrity. The old UID/GID (1000) and mounted model
+cache path are preserved. Candidate-only checks do not invalidate historical
+rollback images; health, image identity and migration parity still apply.
+Remaining advisories (including unresolved FFmpeg findings) continue to fail
+the security scanner. This is a candidate, not a claim of a clean scan.

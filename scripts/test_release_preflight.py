@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +21,15 @@ class ReleasePreflightTests(unittest.TestCase):
         with patch.object(release, "inspect_image", side_effect=[api, {**worker, "migrations": {"0002": "b"}}]):
             with self.assertRaisesRegex(ValueError, "identical"):
                 release.pair("api", "worker")
+
+    def test_baseline_and_candidate_use_distinct_probe_modes(self):
+        image = "sha256:" + "a" * 64
+        inspect = json.dumps([{"Id": image, "Config": {"Labels": {}}}])
+        with patch.object(release, "command", side_effect=[inspect, "{}", inspect, "{}"]) as command:
+            release.inspect_image(image, "worker")
+            release.inspect_image(image, "worker", candidate=True)
+        self.assertEqual(command.call_args_list[1].args[-2:], ("worker", "baseline"))
+        self.assertEqual(command.call_args_list[3].args[-2:], ("worker", "candidate"))
 
     def test_schema_changes_never_issue_rollback_instructions(self):
         previous = {"api": "old-a", "worker": "old-w", "migrations": {"0001": "original"}}

@@ -17,17 +17,26 @@ from pathlib import Path
 from callsight import api, worker
 assert os.geteuid() != 0, "container must not run as root"
 mode = sys.argv[1]
+candidate = sys.argv[2] == "candidate"
+if candidate:
+    assert (os.geteuid(), os.getegid()) == (1000, 1000), "appuser cache ownership changed"
+    assert Path.home() == Path("/home/appuser") and Path.cwd() == Path("/app")
+    assert sys.version_info[:2] == (3, 12) and sys.prefix == "/opt/venv"
+    assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")
+    subprocess.run([sys.executable, "-m", "pip", "check"], check=True, stdout=sys.stderr)
 paths = importlib.resources.files("callsight.migrations")
 migrations = {p.name[:-4]: hashlib.sha256(p.read_bytes()).hexdigest()
               for p in paths.iterdir() if p.name.endswith(".sql")}
 assert migrations, "no bundled migrations"
 if mode == "worker":
     assert os.access(Path.home() / ".cache", os.W_OK), "cache directory is not writable"
-    import faster_whisper, struct, tempfile, wave
+    import faster_whisper
+    assert shutil.which("python")
+if mode == "worker" and candidate:
+    import struct, tempfile, wave
     import av
     import numpy as np
     from callsight.providers.whisper_asr import WhisperASR, decode_recording
-    assert shutil.which("python")
     # Check the real audio decoder without network access or downloading a model.
     assert tuple(map(int, av.__version__.split(".")[:2])) >= (19, 1), av.__version__
     ffmpeg_version = re.match(r"^(\d+)\.(\d+)(?:[.\-+]|$)", av.ffmpeg_version_info)
@@ -98,21 +107,23 @@ def command(*args, timeout=40):
     return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
-def inspect_image(image, mode):
+def inspect_image(image, mode, *, candidate=False):
     if not IMAGE.fullmatch(image):
         raise ValueError("image must be a complete local sha256 ID, not a tag")
     item, = json.loads(command("docker", "image", "inspect", image))
     if item["Id"] != image:
         raise ValueError("local image ID did not match")
     raw = command("docker", "run", "--rm", "--pull=never", "--network=none",
-                  "--entrypoint", "python", image, "-c", PROBE, mode)
+                  "--entrypoint", "python", image, "-c", PROBE, mode, "candidate" if candidate else "baseline")
     return {"image": image, "revision": (item["Config"]["Labels"] or {}).get(REV_LABEL),
             "migrations": json.loads(raw)}
 
 
 def pair(api, worker, revision=None):
-    api = inspect_image(api, "api")
-    worker = inspect_image(worker, "worker")
+    # Rollback targets can predate the current dependency/base image. Check their
+    # health and migration identity without requiring the new candidate's decoder.
+    api = inspect_image(api, "api", candidate=revision is not None)
+    worker = inspect_image(worker, "worker", candidate=revision is not None)
     if revision and (api["revision"] != revision or worker["revision"] != revision):
         raise ValueError("candidate image revision labels do not match the selected commit")
     if api["migrations"] != worker["migrations"]:
