@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "experiments/direct-ct2-asr/**"
+      - "experiments/native-ct2-asr/**"
       - "experiments/ffmpeg-free-asr/decoder/**"
       - ".github/workflows/ct2-experiment.yml"
       - "services/api/src/callsight/asr_wire.py"
@@ -93,6 +94,16 @@ jobs:
         run: docker build --platform linux/arm64 -f services/api/Dockerfile.app-only -t replaycue-app-only-experiment .
       - name: Verify worker integration over a private Unix socket
         run: bash scripts/test-isolated-asr.sh replaycue-ct2-experiment replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets"
+      - name: Verify SQLite-free native inference feasibility (not a release)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          curl -fLSs --retry 3 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz -o "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          bash experiments/native-ct2-asr/test-native.sh replaycue-ct2-experiment "$RUNNER_TEMP/ct2-assets" "$dir/grype"
       - name: Scan exact candidate image without exceptions
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
