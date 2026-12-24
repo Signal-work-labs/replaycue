@@ -15,7 +15,7 @@ work="$(mktemp -d)"
 cleanup() {
   rc=$?; trap - EXIT
   if [ "$rc" != 0 ]; then docker logs "$name" >&2 || true; fi
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$name" "$name-partial" >/dev/null 2>&1 || true
   docker volume rm "$socket" "$spool" >/dev/null 2>&1 || true
   rm -rf "$work"
   exit "$rc"
@@ -74,6 +74,26 @@ docker run --rm --network none --read-only --user 0:0 --cap-drop ALL --cap-add C
     test -z "$(ls -A /socket)"; test -z "$(ls -A /spool)"
     chmod 0750 /socket; chmod 0700 /spool; chown 65532:65532 /socket /spool
   '
+# A foreign/unknown entry must never be removed, even alongside recognizable
+# abandoned private files. Use only these synthetic isolated test volumes.
+docker run --rm --network none --read-only --cap-drop ALL \
+ -v "$spool:/spool" "$native" sh -ec '
+   umask 077; mkdir /spool/rc-native-Ab12Cd; : > /spool/rc-native-Ab12Cd/recording.wav
+   : > /spool/unknown-control
+ '
+if docker run --rm --network none --read-only --cap-drop ALL \
+ --security-opt no-new-privileges --memory 2g --cpus 2 \
+ -v "$socket:/socket" -v "$spool:/spool" -v "$assets:/fixtures:ro" "$native" \
+ /usr/local/bin/native-asr --socket-full /socket/asr.sock /fixtures/model /fixtures/vad.onnx english en /spool; then
+ echo "Unknown spool entry accepted"; exit 1
+fi
+docker run --rm --network none --read-only --cap-drop ALL -v "$spool:/spool" "$native" sh -ec '
+ test -f /spool/rc-native-Ab12Cd/recording.wav; test -f /spool/unknown-control
+ rm /spool/unknown-control
+ '
+# A dead process leaves a real Unix socket on the private mount.
+docker run --rm --network none --read-only --user 65532:65532 --cap-drop ALL \
+ -v "$socket:/socket" "$app" python -c 'import os,socket; s=socket.socket(socket.AF_UNIX); s.bind("/socket/asr.sock"); os.chmod("/socket/asr.sock",0o660); s.close()'
 docker run -d --name "$name" --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --memory 2g --cpus 2 --pids-limit 128 \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m \
@@ -85,6 +105,40 @@ for try in $(seq 1 120); do
   sleep 1
 done
 docker exec "$name" test -S /socket/asr.sock
+docker exec "$name" sh -ec 'test -z "$(ls -A /spool)"'
+docker logs "$name" 2>&1 | grep -q 'Reclaimed abandoned native socket'
+docker logs "$name" 2>&1 | grep -q 'Reclaimed abandoned private native spool directories: 1'
+# A second process may not clear any files while the first owns its directory.
+if docker run --rm --network none --read-only --cap-drop ALL \
+ --security-opt no-new-privileges --memory 2g --cpus 2 \
+ -v "$socket:/socket" -v "$spool:/spool" -v "$assets:/fixtures:ro" "$native" \
+ /usr/local/bin/native-asr --socket-full /socket/asr.sock /fixtures/model /fixtures/vad.onnx english en /spool; then
+ echo "Concurrent native service accepted"; exit 1
+fi
+# Real SIGKILL recovery while a partial upload is being spooled. This is our
+# disposable native container/client only; no live worker or user data.
+docker run -d --name "$name-partial" --network none --read-only --group-add 65532 --cap-drop ALL \
+ --security-opt no-new-privileges -v "$socket:/socket:ro" "$app" python -c '
+import socket,struct,time
+s=socket.socket(socket.AF_UNIX);s.connect("/socket/asr.sock")
+s.sendall(struct.pack(">8s4sQ",b"RCASR003",b"FLAC",50000000)+b"fLaC")
+time.sleep(120)
+' >/dev/null
+for try in $(seq 1 30); do
+ if docker exec "$name" sh -ec 'test -n "$(ls -A /spool)"'; then break; fi
+ sleep 1
+done
+docker exec "$name" sh -ec 'test -n "$(ls -A /spool)"'
+docker kill --signal KILL "$name" >/dev/null
+docker rm -f "$name-partial" >/dev/null
+docker start "$name" >/dev/null
+for try in $(seq 1 120); do
+  if docker exec "$name" sh -ec 'test -S /socket/asr.sock && test -z "$(ls -A /spool)"'; then break; fi
+  if [ "$(docker inspect "$name" --format '{{.State.Running}}')" != true ]; then docker logs "$name"; exit 1; fi
+  sleep 1
+done
+docker exec "$name" sh -ec 'test -S /socket/asr.sock && test -z "$(ls -A /spool)"'
+echo "V3 abandoned socket/spool recovery and exclusive lock verified"
 docker run --rm -i --network none --read-only --group-add 65532 --cap-drop ALL \
   --security-opt no-new-privileges --memory 256m --pids-limit 128 \
   -v "$socket:/socket:ro" -v "$work:/sample:ro" -e TEST_SECONDS="$seconds" "$app" python - <<'PY'

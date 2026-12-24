@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -50,6 +51,102 @@ struct Fd {
   Fd(const Fd&) = delete;
   Fd& operator=(const Fd&) = delete;
 };
+// V3 exclusively owns the two dedicated private mount directories. A
+// restart may reclaim only the exact known temporary files of an abandoned
+// native process, never arbitrary volume contents or external paths.
+int lock_directory(const fs::path& path, mode_t forbidden) {
+  Fd fd(open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+  struct stat st{};
+  require(fd.fd >= 0 && !fstat(fd.fd, &st) && S_ISDIR(st.st_mode) &&
+              st.st_uid == geteuid() && !(st.st_mode & forbidden),
+          "unsafe recovery directory");
+  require(flock(fd.fd, LOCK_EX | LOCK_NB) == 0, "native directory is in use");
+  int out = fd.fd; fd.fd = -1;
+  return out;
+}
+struct StaleDirectory {
+  std::string name;
+  dev_t device;
+  ino_t inode;
+  std::vector<std::string> files;
+};
+bool temporary_name(const std::string& name) {
+  if (name.size() != 16 || name.compare(0, 10, "rc-native-") != 0) return false;
+  return std::all_of(name.begin()+10, name.end(), [](char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+  });
+}
+bool temporary_file(const std::string& name) {
+  static const std::array<std::string, 9> allowed{
+      "recording.wav", "recording.mp3", "recording.m4a", "recording.ogg",
+      "recording.flac", "recording.webm", "recording.mp4", "channel-1.wav", "channel-2.wav"};
+  return std::find(allowed.begin(), allowed.end(), name) != allowed.end();
+}
+void reclaim_spool(const fs::path& root, int rootfd) {
+  std::vector<StaleDirectory> abandoned;
+  // Validate the complete inventory BEFORE deleting anything. Unknown files,
+  // symlinks, hard links, other owners or nested directories require review.
+  for (auto& entry : fs::directory_iterator(root)) {
+    require(abandoned.size() < 8, "too many abandoned spool directories");
+    auto name = entry.path().filename().string();
+    require(temporary_name(name), "unknown private spool entry");
+    Fd dir(openat(rootfd, name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    struct stat st{};
+    require(dir.fd >= 0 && !fstat(dir.fd, &st) && st.st_uid == geteuid() && !(st.st_mode & 0077),
+            "unsafe abandoned spool directory");
+    StaleDirectory item{name, st.st_dev, st.st_ino, {}};
+    for (auto& f : fs::directory_iterator(entry.path())) {
+      require(item.files.size() < 4, "too many abandoned spool files");
+      auto file = f.path().filename().string();
+      struct stat info{};
+      require(temporary_file(file) && !fstatat(dir.fd, file.c_str(), &info, AT_SYMLINK_NOFOLLOW) &&
+                  S_ISREG(info.st_mode) && info.st_uid == geteuid() && info.st_nlink == 1 &&
+                  !(info.st_mode & 0077),
+              "unknown or unsafe abandoned spool file");
+      item.files.push_back(file);
+    }
+    abandoned.push_back(std::move(item));
+  }
+  // Non-recursive unlinkat calls cannot traverse a symlink or a nested path.
+  for (auto& item : abandoned) {
+    Fd dir(openat(rootfd, item.name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    struct stat st{};
+    require(dir.fd >= 0 && !fstat(dir.fd, &st) && st.st_dev == item.device && st.st_ino == item.inode,
+            "abandoned spool directory changed");
+    for (auto& file : item.files)
+      require(unlinkat(dir.fd, file.c_str(), 0) == 0, "abandoned spool cleanup failed");
+    struct stat current{};
+    require(!fstatat(rootfd, item.name.c_str(), &current, AT_SYMLINK_NOFOLLOW) &&
+                current.st_dev == item.device && current.st_ino == item.inode &&
+                unlinkat(rootfd, item.name.c_str(), AT_REMOVEDIR) == 0,
+            "abandoned spool directory cleanup failed");
+  }
+  if (!abandoned.empty()) std::cerr << "Reclaimed abandoned private native spool directories: " << abandoned.size() << "\n";
+}
+
+void reclaim_socket(const std::string& path, int parentfd) {
+  require(!path.empty() && path.size() <= 100 && path[0] == '/', "invalid socket path");
+  auto name = fs::path(path).filename().string();
+  require(name == "asr.sock", "V3 recovery requires the dedicated asr.sock endpoint");
+  struct stat st{};
+  if (fstatat(parentfd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) < 0) {
+    require(errno == ENOENT, "cannot inspect previous socket");
+    return;
+  }
+  require(S_ISSOCK(st.st_mode) && st.st_uid == geteuid(), "unsafe stale socket entry");
+  Fd probe(socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
+  require(probe.fd >= 0, "socket recovery probe");
+  sockaddr_un addr{}; addr.sun_family = AF_UNIX;
+  memcpy(addr.sun_path, path.c_str(), path.size()+1);
+  int connected = connect(probe.fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+  require(connected < 0 && errno == ECONNREFUSED, "previous socket may still be live");
+  struct stat current{};
+  require(!fstatat(parentfd, name.c_str(), &current, AT_SYMLINK_NOFOLLOW) &&
+              current.st_dev == st.st_dev && current.st_ino == st.st_ino &&
+              unlinkat(parentfd, name.c_str(), 0) == 0, "previous socket changed");
+  std::cerr << "Reclaimed abandoned native socket\n";
+}
+
 struct Temp {
   fs::path path;
   explicit Temp(const std::string& root = "/tmp") {
@@ -605,12 +702,22 @@ int main(int argc, char** argv) {
                     (kind != "english" || lang == "en"),
                 "unsupported language");
     rc::verify_models(argv[3], argv[4], kind);
-    rc::Engine engine(argv[3], argv[4], kind != "english", lang);
     std::string mode = argv[1];
     const bool full = mode == "--source-full" || mode == "--socket-full";
     const bool extended = full || mode == "--source-long" || mode == "--socket-long";
     rc::require(extended == (argc == 8), "extended mode requires explicit dedicated spool");
+    rc::Fd socket_guard, spool_guard;
+    if (full && mode == "--socket-full") {
+      rc::require(argv[7][0] == '/' && std::string(argv[7]) != "/tmp" &&
+                      rc::fs::path(argv[7]) != rc::fs::path(argv[2]).parent_path(),
+                  "invalid private spool mount");
+      socket_guard.fd = rc::lock_directory(rc::fs::path(argv[2]).parent_path(), 0027);
+      spool_guard.fd = rc::lock_directory(argv[7], 0077);
+      rc::reclaim_socket(argv[2], socket_guard.fd);
+      rc::reclaim_spool(argv[7], spool_guard.fd);
+    }
     rc::Limits limits = extended ? rc::extended_limits(argv[7], full) : rc::Limits{};
+    rc::Engine engine(argv[3], argv[4], kind != "english", lang);
     if (mode == "--source" || mode == "--source-long" || mode == "--source-full")
       std::cout << rc::transcribe(argv[2], engine, limits).dump() << "\n";
     else if (mode == "--socket" || mode == "--socket-long" || mode == "--socket-full")

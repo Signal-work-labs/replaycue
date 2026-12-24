@@ -86,6 +86,35 @@ def main():
                 totals[2]+=1;totals[0]+=len(ref)
                 print(json.dumps({"clip":f["file"],"mode":mode,"rejected":str(exc)},ensure_ascii=False),flush=True)
     print(json.dumps({f"{m}/{l}":{"errors":e,"units":n,"rejected":r,"error_rate":e/n} for (m,l),(e,n,r) in stats.items()},indent=2))
+    # A controlled cross-utterance switch, not an in-utterance code-switch
+    # benchmark. Use only the first preselected public sample of each language.
+    sequence=[next(f for f in manifest["files"] if f["language"]==lang and f["file"].endswith("_0000.wav"))
+              for lang in ("hi","fr","ja","hi")]
+    with tempfile.NamedTemporaryFile(prefix="fleurs-mixed-",suffix=".wav",dir=args.assets) as tmp:
+        times=[];pos=0
+        with wave.open(tmp.name,"wb") as mixed:
+            mixed.setparams((1,2,16000,0,"NONE","not compressed"))
+            for f in sequence:
+                with wave.open(str(args.assets/f["file"])) as w:
+                    assert w.getnchannels()==1 and w.getsampwidth()==2 and w.getframerate()==16000
+                    n=w.getnframes(); pcm=w.readframes(n)
+                times.append((f,pos/16000,(pos+n)/16000));pos+=n+48000
+                mixed.writeframes(pcm);mixed.writeframes(bytes(96000))
+        Path(tmp.name).chmod(0o644)
+        result=native(args,Path(tmp.name).name,"auto")
+        for f,start,end in times:
+            pred="".join(w["word"] for w in result["words"] if start-.05<=w["start"]<end+.05)
+            assert pred.strip(), f"no speech in mixed interval {f['language']}"
+            lang=f["language"]
+            correct_script = any(
+                (0x0900<=ord(c)<=0x097f if lang=="hi" else
+                 0x3040<=ord(c)<=0x30ff if lang=="ja" else c.isascii() and c.isalpha())
+                for c in pred)
+            assert correct_script, f"wrong script in mixed {lang} interval"
+            ref=units(f["reference"],lang)
+            print(json.dumps({"mixed_interval":lang,"start":start,"end":end,"errors":edit(ref,units(pred,lang)),
+                              "units":len(ref)}),flush=True)
+        print("Auto language switches preserved four separated public speech intervals",flush=True)
     # Do not silently ignore rejected utterances; a quality report is not a
     # release parity gate. CI must exercise the actual language implementation.
     if not args.report_only:

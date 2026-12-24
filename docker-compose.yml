@@ -129,7 +129,9 @@ services:
     volumes:
       - native-socket:/socket
       - native-spool:/spool
-    command: ["/bin/sh", "-ec", "test -z \"$$(ls -A /socket)\"; test -z \"$$(ls -A /spool)\"; chmod 0750 /socket; chmod 0700 /spool; chown 65532:65532 /socket /spool"]
+    # Never delete here. On restarts verify ownership; only the locked native
+    # process can reclaim its validated abandoned temp files.
+    command: ["/bin/sh", "-ec", "if test -z \"$$(ls -A /socket)\"; then chmod 0750 /socket; chown 65532:65532 /socket; else test \"$$(stat -c '%u:%g:%a' /socket)\" = 65532:65532:750; fi; if test -z \"$$(ls -A /spool)\"; then chmod 0700 /spool; chown 65532:65532 /spool; else test \"$$(stat -c '%u:%g:%a' /spool)\" = 65532:65532:700; fi"]
 
   native-asr:
     image: ${REPLAYCUE_NATIVE_IMAGE:-replaycue-native-pipeline:local}

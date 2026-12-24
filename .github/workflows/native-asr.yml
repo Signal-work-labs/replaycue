@@ -8,6 +8,7 @@ on:
       - "services/api/**"
       - "scripts/test-isolated-asr.sh"
       - "scripts/test-native-full.sh"
+      - "scripts/test-native-diarization-linux.sh"
       - "scripts/test-native-long.sh"
       - "scripts/qualify-native-release.sh"
       - "scripts/native_release*.py"
@@ -113,3 +114,47 @@ jobs:
           app="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["api"])' "$RUNNER_TEMP/native-candidate.json")"
           "$dir/grype" "docker:$native" --fail-on medium
           "$dir/grype" "docker:$app" --fail-on high
+      - name: Evaluate pinned real multilingual public speech (quality research)
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/ct2-assets"
+          small="$RUNNER_TEMP/multilingual-small"
+          corpus="$RUNNER_TEMP/fleurs"
+          mkdir -p "$small" "$corpus"
+          for f in config.json model.bin tokenizer.json vocabulary.txt; do
+            curl -fLSs --retry 3 --max-time 600 "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/$f" -o "$small/$f"
+          done
+          python3 - "$corpus" <<'PYCODE'
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          manifest=json.loads(Path("experiments/native-ct2-asr/fleurs-fixtures.json").read_text())
+          where=Path(sys.argv[1])
+          for f in manifest["files"]:
+              name=f["file"]; lang=name.rsplit("_",1)[0]
+              url=f"https://huggingface.co/datasets/FluidInference/fleurs-full/resolve/{manifest['revision']}/{lang}/{name}"
+              dest=where/name
+              subprocess.run(["curl","-fLSs","--retry","3","--max-time","90",url,"-o",str(dest)],check=True)
+              assert hashlib.sha256(dest.read_bytes()).hexdigest()==f["sha256"],name
+          PYCODE
+          python3 experiments/native-ct2-asr/fleurs-eval.py --image replaycue-native-pipeline:local --assets "$corpus" --model "$small" --vad "$assets/vad.onnx"
+  native-diarization-research:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build locked fixture decoder
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 build --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --release --locked --features opus
+      - name: Strict scan and real mono diarization continuity proof (not shipped)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          curl -fLSs --retry 3 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz -o "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          bash scripts/test-native-diarization-linux.sh experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$dir/grype"
