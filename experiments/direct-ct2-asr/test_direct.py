@@ -7,7 +7,7 @@ import subprocess
 from unittest.mock import patch
 import tempfile
 import numpy as np
-from direct import features, resample, speech_spans, choose_channels, Engine, transcribe, plan_chunks, join_chunk_words, verify, RATE, MAX_CLIP, read_pcm, PCM_BLOCK_FRAMES, MAX_RECORDING_SECONDS, MAX_PCM_BYTES
+from direct import group_tokens, features, resample, speech_spans, choose_channels, Engine, transcribe, plan_chunks, join_chunk_words, verify, RATE, MAX_CLIP, read_pcm, PCM_BLOCK_FRAMES, MAX_RECORDING_SECONDS, MAX_PCM_BYTES
 
 class DSP(unittest.TestCase):
     def test_features_shape_and_finite(self):
@@ -61,6 +61,24 @@ class DSP(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"ambiguous"):
             join_chunk_words(words, [(22.,22.5," second"),(22.5,23.," guess"),
                               (23.,24.," result")],23*RATE,25*RATE,21*RATE)
+
+    def test_utf8_byte_pieces_preserve_exact_text_and_indices(self):
+        class ByteTokenizer:
+            def decode(self, tokens, skip_special_tokens=False):
+                raw = {0: b" ", 1: "क".encode()[:1], 2: "क".encode()[1:],
+                       3: "ा".encode(), 4: b" next"}
+                return b"".join(raw[token] for token in tokens).decode("utf-8", errors="replace")
+        tokenizer = ByteTokenizer()
+        self.assertEqual(group_tokens(tokenizer, [0,1,2,3,4]),
+                         [[0,4," का"], [4,5," next"]])
+        with self.assertRaisesRegex(ValueError, "decoding disagrees"):
+            group_tokens(tokenizer, [1])
+
+    def test_hindi_seam_does_not_discard_vowel_marks(self):
+        words = [(22.,22.5," का"), (22.5,23.," एक")]
+        clip = [(22.,22.5," की"), (22.5,23.," एक"), (23.,24.," शब्द")]
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            join_chunk_words(words, clip, 23*RATE,25*RATE,21*RATE)
 
     def test_duplicate_tracks_require_explicit_mix(self):
         a = np.linspace(-1, 1, 16000).astype(np.float32)

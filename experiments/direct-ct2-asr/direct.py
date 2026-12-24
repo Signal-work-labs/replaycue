@@ -1,8 +1,8 @@
-"""Isolated English-only direct CTranslate2 experiment; not a worker provider."""
+"""Isolated direct CTranslate2 experiment; multilingual quality is unproven."""
 from __future__ import annotations
 
 import argparse
-import re
+import unicodedata
 from hashlib import file_digest
 import json
 from pathlib import Path
@@ -32,6 +32,22 @@ HASHES = {
     "model.bin": "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a",
     "tokenizer.json": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
     "vocabulary.txt": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf",
+}
+MULTILINGUAL_TINY_HASHES = {
+    "config.json": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+    "model.bin": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+    "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+    "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+}
+MULTILINGUAL_SMALL_HASHES = {
+    **MULTILINGUAL_TINY_HASHES,
+    "config.json": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828",
+    "model.bin": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+}
+MODEL_HASHES = {
+    "english": HASHES,
+    "multilingual-tiny": MULTILINGUAL_TINY_HASHES,
+    "multilingual-small": MULTILINGUAL_SMALL_HASHES,
 }
 VAD_HASH = "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b"
 
@@ -151,7 +167,7 @@ def join_chunk_words(words, clip_words, seam, previous_end, start):
         words.extend(clip_words)
         return
     def normalized(w):
-        return re.sub(r"[^\w']+", "", w[2].casefold())
+        return "".join(c for c in unicodedata.normalize("NFC", w[2].casefold()) if unicodedata.category(c)[0] in "LMN" or c == "'")
 
     candidates = []
     # Only the overlap plus a small tolerance is eligible, not repeated
@@ -179,21 +195,46 @@ def join_chunk_words(words, clip_words, seam, previous_end, start):
     _, i, j = min(candidates)
     words[i+1:] = clip_words[j+1:]
 
+def group_tokens(tokenizer, tokens):
+    """Reassemble split UTF-8 pieces without losing their token alignment."""
+    groups = []
+    begin = 0
+    for stop in range(1, len(tokens)+1):
+        value = tokenizer.decode(tokens[begin:stop], skip_special_tokens=False)
+        if not value or "\ufffd" in value:
+            if stop - begin > 16:
+                raise ValueError("ambiguous Unicode token boundary")
+            continue
+        if value[0].isspace() or not groups:
+            groups.append([begin, stop, value])
+        else:
+            groups[-1][1] = stop
+            groups[-1][2] += value
+        begin = stop
+    if begin != len(tokens) or "".join(g[2] for g in groups) != tokenizer.decode(tokens, skip_special_tokens=False):
+        raise ValueError("token decoding disagrees")
+    return groups
+
 
 class Engine:
-    def __init__(self, model: Path, vad: Path):
-        if set(p.name for p in model.iterdir()) != set(HASHES):
+    def __init__(self, model: Path, vad: Path, model_kind: str = "english", language: str = "en"):
+        if model_kind not in MODEL_HASHES or language not in ("en", "hi", "auto") or model_kind == "english" and language != "en":
+            raise ValueError("unsupported experimental model/language")
+        hashes = MODEL_HASHES[model_kind]
+        self.language = language
+        if set(p.name for p in model.iterdir()) != set(hashes):
             raise ValueError("unexpected model directory files")
-        for name, digest in HASHES.items():
-            verify(model / name, digest, 100 * 1024 * 1024)
+        for name, digest in hashes.items():
+            verify(model / name, digest, (500 if model_kind == "multilingual-small" and name == "model.bin" else 100) * 1024 * 1024)
         verify(vad, VAD_HASH, 5 * 1024 * 1024)
         self.model = ct2.models.Whisper(str(model), device="cpu", compute_type="int8", intra_threads=4)
         self.tokenizer = Tokenizer.from_file(str(model / "tokenizer.json"))
         self.sot = self.tokenizer.token_to_id("<|startoftranscript|>")
         self.no_ts = self.tokenizer.token_to_id("<|notimestamps|>")
         self.eot = self.tokenizer.token_to_id("<|endoftext|>")
-        if None in (self.sot, self.no_ts, self.eot) or self.model.is_multilingual:
-            raise ValueError("expected a pinned English-only model")
+        if None in (self.sot, self.no_ts, self.eot) or self.model.is_multilingual != (model_kind != "english"):
+            raise ValueError("unexpected pinned model type")
+        self.transcribe_token = self.tokenizer.token_to_id("<|transcribe|>")
         ort.disable_telemetry_events()
         options = ort.SessionOptions()
         options.intra_op_num_threads = options.inter_op_num_threads = 1
@@ -237,7 +278,19 @@ class Engine:
             clip_words = []
             mel = ct2.StorageView.from_array(features(clip)[None, ...])
             enc = self.model.encode(mel)
-            generated = self.model.generate(enc, [[self.sot, self.no_ts]], beam_size=5, return_no_speech_prob=True)[0]
+            prompt = [self.sot]
+            if self.model.is_multilingual:
+                lang = self.language
+                if lang == "auto":
+                    detected, confidence = self.model.detect_language(enc)[0][0]
+                    if detected not in ("<|en|>", "<|hi|>") or confidence < .5:
+                        raise ValueError("unsupported or uncertain detected language")
+                    lang = detected[2:-2]
+                language_token = self.tokenizer.token_to_id(f"<|{lang}|>")
+                if language_token is None or self.transcribe_token is None:
+                    raise ValueError("model has no requested language")
+                prompt.extend([language_token, self.transcribe_token])
+            generated = self.model.generate(enc, [prompt + [self.no_ts]], beam_size=5, return_no_speech_prob=True)[0]
             tokens = list(generated.sequences_ids[0])
             if tokens and tokens[-1] == self.eot:
                 tokens.pop()
@@ -247,26 +300,13 @@ class Engine:
                 raise ValueError("speech detected but model produced no text")
             if generated.no_speech_prob > .6:
                 raise ValueError("speech detector and ASR disagree")
-            aligned = self.model.align(enc, [self.sot], [tokens], min(3000, (len(clip)+159)//160))[0]
+            aligned = self.model.align(enc, prompt, [tokens], min(3000, (len(clip)+159)//160))[0]
             jumps = {}
             for token_index, frame in aligned.alignments:
                 jumps.setdefault(token_index, frame * .02)
             if not all(i in jumps for i in range(len(tokens)+1)):
                 raise ValueError("incomplete word alignment")
-            groups = []
-            # Only English, single-token Unicode pieces for now. Reject an
-            # ambiguous byte-token split rather than invent evidence timing.
-            for i, token in enumerate(tokens):
-                value = self.tokenizer.decode([token], skip_special_tokens=False)
-                if not value or "\ufffd" in value:
-                    raise ValueError("ambiguous token boundary")
-                if value.startswith(" ") or not groups:
-                    groups.append([i, i+1, value])
-                else:
-                    groups[-1][1] = i+1
-                    groups[-1][2] += value
-            if "".join(g[2] for g in groups) != self.tokenizer.decode(tokens, skip_special_tokens=False):
-                raise ValueError("token decoding disagrees")
+            groups = group_tokens(self.tokenizer, tokens)
             for i, j, word in groups:
                 a, b = start/RATE + jumps[i], start/RATE + jumps[j]
                 if not start/RATE <= a < end/RATE or not a <= b <= end/RATE + .04 or (clip_words and a < clip_words[-1][1] - .002):
@@ -357,5 +397,7 @@ if __name__ == "__main__":
     for name in ("source", "decoder", "model", "vad"):
         parser.add_argument("--"+name, type=Path, required=True)
     parser.add_argument("--mix-stereo", action="store_true")
+    parser.add_argument("--model-kind", choices=tuple(MODEL_HASHES), default="english")
+    parser.add_argument("--language", choices=("en", "hi", "auto"), default="en")
     args = parser.parse_args()
-    print(json.dumps(transcribe(args.source,args.decoder,Engine(args.model,args.vad),args.mix_stereo),ensure_ascii=False))
+    print(json.dumps(transcribe(args.source,args.decoder,Engine(args.model,args.vad,args.model_kind,args.language),args.mix_stereo),ensure_ascii=False))

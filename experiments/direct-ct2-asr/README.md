@@ -216,3 +216,88 @@ Grype scan of this exact image still reports only SQLite
 CVE-2026-152923 (medium) and Python CVE-2026-19552 (negligible), zero
 high/critical. No FFmpeg linkage or missing shared libraries. No
 production provider or deployment changes.
+
+## Preliminary English/Hindi quality evaluation (2026-12-24)
+
+This branch is **research only**. The default English-only model is
+unchanged. Explicit experimental modes select hash-verified Systran
+[ tiny multilingual](https://huggingface.co/Systran/faster-whisper-tiny/tree/d90ca5fe260221311c53c58e660288d3deb8d356)
+or [small multilingual](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120).
+Explicit English or Hindi prompts include the transcribe token; exploratory
+auto mode detects language per VAD clip and fails closed for unsupported
+languages or top confidence below 0.5. This is not a validated confidence
+threshold, not within-utterance code-switch language identification, and
+not a supported production feature.
+
+Byte-split Unicode tokens are grouped only after yielding valid decoded
+text; the full token decode must match exactly. Seam reconciliation
+preserves Unicode combining marks (including Hindi vowel signs).
+No language-specific word-boundary accuracy is certified.
+
+The five fixed, public Hindi Common Voice subset test utterances include
+one Hindi/English brand-name utterance. Source:
+[CC0 Hindi ASR 1k](https://huggingface.co/datasets/dhruvkys/hi-asr-1k/tree/46992089b3da520258998070658f72e43c4d8be6/test)
+(test clips cv_000801–cv_000805). See `multilingual_eval.py` for hashes,
+reference normalization and edit distance. These five read-speech clips
+are not representative meetings or a statistical benchmark. Romanization
+and transliteration count as word errors against the original script.
+
+| Evaluation | Errors / reference words | WER |
+|---|---:|---:|
+| Direct multilingual tiny, forced Hindi | 49 / 47 | 104.3% |
+| Direct multilingual small, forced Hindi | 32 / 47 | 68.1% |
+| Existing faster-whisper 1.2.1 wrapper, same small model, forced Hindi | 30 / 47 | 63.8% |
+| Direct tiny, JFK English control | 1 / 22 | 4.5% |
+| Direct small, JFK English control | 0 / 22 | 0% |
+
+Direct runs used the exact previous ARM64 Wolfi image
+`sha256:8307e07bef774aa47913a28875040b8d4dde13fee0bfdbc4313d6b62969f97d4`,
+with the experimental code bind-mounted read-only, no network,
+1 GiB RAM, two CPUs, and no extra dependencies. The small model took
+14–28s per short Hindi clip and reached ~1 GiB container-wide peak
+(including model file cache); peak process RSS ~619 MiB. Tiny returned
+Romanized or translated text instead of reliable Devanagari. Small
+returned Devanagari but frequent lexical errors; exploratory detection
+rejected 3/5 clips for small and 2/5 for tiny. The existing wrapper used
+the identical model and the native decoder's PCM on Apple Silicon,
+four CPU threads, no network, and no VAD filtering. On full padded
+Audio features, the direct and existing log-Mel calculations had
+zero observed max absolute difference. Those platform and VAD
+differences prevent a claim of exact provider parity.
+
+**Decision:** do not promote either model for Hindi or code-switch
+transcription on this evidence. Use a larger representative licensed
+evaluation set, select a better multilingual/Indic model using measured
+accuracy and bounded resources, then validate real calls and speaker
+alignment. Do not raise the memory budget or weaken the existing
+security gates. The SQLite and legacy FFmpeg security blockers are
+unchanged. No production wiring, merge, deployment or customer data.
+
+To reproduce, acquire the four named model files from the immutable
+model revision above (no remote model code), the five MP3s and
+`metadata.tsv` from the pinned dataset, and the existing JFK/VAD
+fixtures. Store the MP3s as `hi-801.mp3` through `hi-805.mp3`; do not
+commit audio/model assets. With the previous candidate image ID available
+locally, mount this experiment directory and assets read-only:
+
+```sh
+docker run --rm --network none --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --memory 1g --cpus 2 --pids-limit 128 \
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
+  --mount "type=bind,src=$PWD,dst=/review,readonly" \
+  --mount "type=bind,src=$ASSETS,dst=/fixtures,readonly" \
+  --workdir /review "$CANDIDATE" python multilingual_eval.py \
+  --assets /fixtures --model /fixtures/model \
+  --model-kind multilingual-tiny --decoder /usr/local/bin/replaycue-audio-decode
+```
+
+Use `multilingual-small` with its own pinned files for the small model.
+Rejected clips are counted separately, never treated as zero errors.
+WER is reported only over accepted utterances; a mode with a rejection
+cannot be called equivalent to a fully accepted run.
+
+The modified code passed all 24 existing and added offline ARM64 tests
+(37.604s), including the existing 110-second English test, split UTF-8
+token reconstruction, and rejection of a Hindi seam with different vowel
+marks. Rerunning the saved evaluator on tiny reproduced the same forced
+Hindi, auto-rejection, and English-control results exactly.
