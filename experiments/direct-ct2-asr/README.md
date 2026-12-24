@@ -71,14 +71,17 @@ every advisory, malformed response or network error.
 Local validation passed, but ARM64 container CI and image scan must finish
 before this is even considered a secure candidate. Important gaps:
 
-- The POC only supports tiny English and its file entry point still
-  limits recordings to 60 seconds. At the inference layer, long speech
-  now uses bounded (at most 28 seconds) overlapping chunks. Neighboring
+- The POC only supports tiny English. Its file entry point is now
+  bounded to ten minutes and 120 MiB decoded PCM, whichever is reached
+  first; high-rate stereo may reach the byte limit sooner. At the
+  inference layer, long speech uses bounded (at most 28 seconds)
+  overlapping chunks. Neighboring
   hypotheses must agree on two nearby words and permit a non-overlapping
   timestamp splice; ambiguous joins fail closed. This has not established
   long-call word accuracy or general seam reliability. The existing
-  default is multilingual small. File-duration/resource validation,
-  multilingual model parity and representative evaluation are mandatory.
+  default is multilingual small. Longer-than-ten-minute recordings,
+  continuous-speech accuracy at the maximum budget, multilingual model
+  parity and representative evaluation are still unvalidated.
 - The prototype emits word timestamps rather than the full production
   transcript/coaching workflow. Test full evidence timing, word splitting,
   overlap, long-form seeking, provider recovery and optional mono
@@ -174,3 +177,42 @@ checks found no FFmpeg links or unresolved native dependencies. Grype
 and one negligible Python CVE-2026-19552. The exact image scan still
 returns exit 2 at the existing medium gate. No advisory was suppressed.
 The unmodified production image still has its inherited FFmpeg findings.
+
+
+## Bounded longer file input (2026-12-24)
+
+The direct experimental entry point now sends the decoder explicit
+`--max-seconds 600 --max-pcm-bytes 125829120` parameters. Decoder hard
+limits remain and legacy two-argument invocation is unchanged. Known
+overlong or over-budget declared media is rejected before opening PCM
+outputs; decoded packet counting independently enforces both limits
+before writing each packet. Failed decode returns no success metadata
+and the caller's private temporary directory is removed. The Python
+caller validates metadata again before reading, reads PCM in bounded
+blocks, checks truncation, computes stereo similarity in blocks, and
+bounds output words and timestamps. It still buffers a limited
+recording in memory; it is not a streaming unlimited-length worker.
+
+The previous 110-second regression now decodes the pinned source,
+writes the original PCM interval to a private WAV, then calls the same
+file-based `transcribe()` entry point, including the bounded decoder,
+resampler, VAD, and actual CTranslate2 word-alignment path. The full suite
+contains 22 tests, including exact duration/PCM boundaries, invalid
+limits, corrupt decoder PCM, and rejecting over-budget metadata before
+allocation. The CI maximum-budget test creates a temporary ten-minute
+48 kHz stereo silent WAV outside the container and runs real decode,
+resample and VAD under 1 GiB memory, 2 CPUs, 128 MiB temporary storage,
+non-root, no network, and a read-only root. Silence must produce no
+transcript; resource usage is logged. This does not establish accurate
+ten-minute speech transcription or production readiness.
+
+Mac ARM64 Docker validation: all 22 tests passed (102.701s with
+concurrent test load). The final stress image
+`sha256:8307e07bef774aa47913a28875040b8d4dde13fee0bfdbc4313d6b62969f97d4`
+processed the maximum ten-minute stereo silence in 175.314s, returned
+the expected no-speech result, and logged self peak RSS 474164 KiB and
+container-wide peak 672976896 bytes (~642 MiB), below 1 GiB. The strict
+Grype scan of this exact image still reports only SQLite
+CVE-2026-152923 (medium) and Python CVE-2026-19552 (negligible), zero
+high/critical. No FFmpeg linkage or missing shared libraries. No
+production provider or deployment changes.

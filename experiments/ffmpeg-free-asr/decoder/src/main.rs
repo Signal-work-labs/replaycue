@@ -29,7 +29,7 @@ fn invalid(text: &'static str) -> Box<dyn Error> {
     io::Error::new(io::ErrorKind::InvalidData, text).into()
 }
 
-fn decode(input: &Path, output: &Path) -> Result<()> {
+fn decode(input: &Path, output: &Path, max_duration_s: u64, max_pcm_bytes: u64) -> Result<()> {
     if !output.is_dir() || output.read_dir()?.next().is_some() {
         return Err(invalid("expected an empty output directory"));
     }
@@ -63,6 +63,11 @@ fn decode(input: &Path, output: &Path) -> Result<()> {
     let declared_duration = track
         .duration
         .map(|value| value.get() as f64 * tick_seconds);
+    // Reject known overlong media before opening any PCM output. Packet
+    // accounting below is authoritative when metadata is absent or false.
+    if declared_duration.is_some_and(|d| d > max_duration_s as f64 + 0.100) {
+        return Err(invalid("declared recording exceeds duration limit"));
+    }
     let params = track
         .codec_params
         .as_ref()
@@ -99,6 +104,12 @@ fn decode(input: &Path, output: &Path) -> Result<()> {
                 return Err(invalid("audio format changes during recording"));
             }
         } else {
+            if declared_duration.is_some_and(|d| {
+                (d - 0.100).max(0.0) * f64::from(rate) * n as f64 * 2.0
+                    > max_pcm_bytes as f64
+            }) {
+                return Err(invalid("declared recording exceeds PCM byte limit"));
+            }
             layout = Some((rate, n));
             for channel in 0..n {
                 let spec = hound::WavSpec {
@@ -123,7 +134,7 @@ fn decode(input: &Path, output: &Path) -> Result<()> {
         frames = frames
             .checked_add(audio.frames() as u64)
             .ok_or_else(|| invalid("frame overflow"))?;
-        if frames > MAX_DURATION_S * u64::from(rate) || frames * n as u64 * 2 > MAX_OUTPUT {
+        if frames > max_duration_s * u64::from(rate) || frames * n as u64 * 2 > max_pcm_bytes {
             return Err(invalid("decoded recording exceeds output bounds"));
         }
         samples.resize(audio.samples_interleaved(), 0);
@@ -152,13 +163,38 @@ fn decode(input: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
+fn requested_limits(args: &[std::ffi::OsString]) -> Result<(u64, u64)> {
+    if args.len() == 2 {
+        return Ok((MAX_DURATION_S, MAX_OUTPUT));
+    }
+    if args.len() != 6 || args[2] != "--max-seconds" || args[4] != "--max-pcm-bytes" {
+        return Err(invalid("expected --max-seconds N --max-pcm-bytes N"));
+    }
+    fn limit(arg: &std::ffi::OsStr, maximum: u64) -> Result<u64> {
+        let value = arg.to_str().ok_or_else(|| invalid("limit must be UTF-8"))?;
+        if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid("limit must be a positive integer"));
+        }
+        let value = value.parse::<u64>()?;
+        if value == 0 || value > maximum {
+            return Err(invalid("limit outside decoder hard bounds"));
+        }
+        Ok(value)
+    }
+    Ok((limit(&args[3], MAX_DURATION_S)?, limit(&args[5], MAX_OUTPUT)?))
+}
+
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if args.len() != 2 {
-        eprintln!("usage: replaycue-audio-decode <local-input> <empty-output-dir>");
-        std::process::exit(2);
-    }
-    if let Err(err) = decode(Path::new(&args[0]), Path::new(&args[1])) {
+    let (seconds, bytes) = match requested_limits(&args) {
+        Ok(limits) => limits,
+        Err(err) => {
+            eprintln!("invalid decoder limits: {err}");
+            eprintln!("usage: replaycue-audio-decode <local-input> <empty-output-dir> [--max-seconds N --max-pcm-bytes N]");
+            std::process::exit(2);
+        }
+    };
+    if let Err(err) = decode(Path::new(&args[0]), Path::new(&args[1]), seconds, bytes) {
         eprintln!("audio decode failed: {err}");
         std::process::exit(1);
     }

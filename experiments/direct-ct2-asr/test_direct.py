@@ -4,9 +4,10 @@ import unittest
 import wave
 import json
 import subprocess
+from unittest.mock import patch
 import tempfile
 import numpy as np
-from direct import features, resample, speech_spans, choose_channels, Engine, transcribe, plan_chunks, join_chunk_words, verify, RATE, MAX_CLIP
+from direct import features, resample, speech_spans, choose_channels, Engine, transcribe, plan_chunks, join_chunk_words, verify, RATE, MAX_CLIP, read_pcm, PCM_BLOCK_FRAMES, MAX_RECORDING_SECONDS, MAX_PCM_BYTES
 
 class DSP(unittest.TestCase):
     def test_features_shape_and_finite(self):
@@ -68,6 +69,36 @@ class DSP(unittest.TestCase):
         self.assertEqual(len(choose_channels([a,a*.99], True)),1)
         self.assertEqual(len(choose_channels([a,-a])),2)
 
+    def test_blockwise_pcm_reads_exact_samples(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/"input.wav"
+            original = np.arange(PCM_BLOCK_FRAMES+35, dtype=np.int32).astype("<i2")
+            with wave.open(str(path), "wb") as w:
+                w.setparams((1,2,RATE,0,"NONE","not compressed"))
+                w.writeframes(original.tobytes())
+            np.testing.assert_array_equal(read_pcm(path, RATE, len(original)),
+                                          original.astype(np.float32)/32768)
+            with path.open("r+b") as f:
+                f.truncate(path.stat().st_size-2)
+            with self.assertRaisesRegex(ValueError,"truncated"):
+                read_pcm(path,RATE,len(original))
+
+    def test_transcribe_checks_bounds_before_reading_pcm(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)/"source.wav"
+            source.write_bytes(b"input")
+            for meta in [
+                {"channels":1,"sample_rate":RATE,"frames":RATE*(MAX_RECORDING_SECONDS+1)},
+                {"channels":2,"sample_rate":96000,"frames":96000*MAX_RECORDING_SECONDS},
+            ]:
+                with self.subTest(meta=meta), patch("direct.subprocess.run") as runner, patch("direct.read_pcm") as reader:
+                    runner.return_value.stdout = json.dumps(meta).encode()
+                    with self.assertRaisesRegex(ValueError,"duration or PCM byte limit"):
+                        transcribe(source,Path("/fake-decoder"),object())
+                    reader.assert_not_called()
+                    args=runner.call_args.args[0]
+                    self.assertEqual(args[-4:], ["--max-seconds",str(MAX_RECORDING_SECONDS),"--max-pcm-bytes",str(MAX_PCM_BYTES)])
+
     def test_input_bound(self):
         with self.assertRaises(ValueError):
             features(np.zeros(480000,np.float32))
@@ -95,6 +126,9 @@ class PhoneSpeechRegression(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.engine = Engine(Path(os.environ["REPLAYCUE_MODEL"]), Path(os.environ["REPLAYCUE_VAD"]))
+        cls.crop_dir = tempfile.TemporaryDirectory(prefix="phone-crop-")
+        cls.addClassCleanup(cls.crop_dir.cleanup)
+        cls.crop = Path(cls.crop_dir.name)/"phone-110s.wav"
         source = Path(os.environ["REPLAYCUE_PHONE_FIXTURE"])
         verify(source, "4aa8dbc00718617339a95f41727d74ae44db1df1e89ca781ecb23636de25224d", 16*1024*1024)
         with tempfile.TemporaryDirectory(prefix="phone-regression-") as temp:
@@ -112,7 +146,13 @@ class PhoneSpeechRegression(unittest.TestCase):
                 if not 8000 <= rate <= 96000 or w.getnframes() < 137*rate:
                     raise ValueError("incorrect regression fixture duration")
                 w.setpos(27*rate)
-                pcm = np.frombuffer(w.readframes(110*rate), "<i2").astype(np.float32)/32768
+                data = w.readframes(110*rate)
+                if len(data) != 110*rate*2:
+                    raise ValueError("incorrect crop length")
+                with wave.open(str(cls.crop), "wb") as writer:
+                    writer.setparams((1,2,rate,0,"NONE","not compressed"))
+                    writer.writeframes(data)
+                pcm = np.frombuffer(data, "<i2").astype(np.float32)/32768
             cls.audio = resample(pcm, rate)
         if len(cls.audio) != 110 * RATE:
             raise ValueError("incorrect regression fixture duration")
@@ -124,7 +164,9 @@ class PhoneSpeechRegression(unittest.TestCase):
         self.assertEqual(self.engine.spans(self.audio), spans)
 
     def test_long_speech_alignment_and_seams(self):
-        words = self.engine.words(self.audio)
+        result = transcribe(self.crop, Path(os.environ["REPLAYCUE_DECODER"]), self.engine)
+        self.assertEqual({w["speaker"] for w in result}, {"Speaker 1"})
+        words = [(w["start"],w["end"],w["word"]) for w in result]
         self.assertGreater(len(words), 150)
         self.assertLess(words[0][0], 3)
         self.assertGreater(words[-1][1], 105)

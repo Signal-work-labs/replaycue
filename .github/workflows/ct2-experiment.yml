@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           ctx="$RUNNER_TEMP/ct2-image"
           mkdir -p "$ctx"
-          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py} "$ctx/"
+          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py,stress_long.py} "$ctx/"
           cp services/api/requirements-build.txt "$ctx/"
           cp experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$ctx/decoder"
           docker build --platform linux/arm64 -f "$ctx/Dockerfile.wolfi" --tag replaycue-ct2-experiment "$ctx"
@@ -68,6 +68,20 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/ct2-assets,dst=/fixtures,readonly" \
             -e REPLAYCUE_MODEL=/fixtures/model -e REPLAYCUE_VAD=/fixtures/vad.onnx \
             -e REPLAYCUE_PHONE_FIXTURE=/fixtures/phone.ogg -e REPLAYCUE_SPEECH_FIXTURE=/fixtures/jfk.flac -e REPLAYCUE_DECODER=/usr/local/bin/replaycue-audio-decode replaycue-ct2-experiment
+      - name: Stress bounded ten-minute stereo recording in the same candidate
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/ct2-assets/silent-10min-stereo-48k.wav" <<'PYCODE'
+          import sys, wave
+          with wave.open(sys.argv[1], "wb") as w:
+              w.setparams((2,2,48000,0,"NONE","not compressed"))
+              second=bytes(48000*2*2)
+              for _ in range(600):
+                  w.writeframesraw(second)
+          PYCODE
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g --cpus 2 --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
+            --mount "type=bind,src=$RUNNER_TEMP/ct2-assets,dst=/fixtures,readonly" replaycue-ct2-experiment \
+            python stress_long.py --source /fixtures/silent-10min-stereo-48k.wav --decoder /usr/local/bin/replaycue-audio-decode --model /fixtures/model --vad /fixtures/vad.onnx
       - name: Scan exact candidate image without exceptions
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"

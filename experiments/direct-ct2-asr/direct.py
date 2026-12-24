@@ -17,6 +17,12 @@ from tokenizers import Tokenizer
 
 RATE = 16000
 MAX_CLIP = RATE * 28
+# Experimental job bounds: 10 minutes, 120 MiB PCM including both tracks.
+# A 600s stereo 48kHz call fits; very high sample-rate recordings may not.
+MAX_RECORDING_SECONDS = 600
+MAX_PCM_BYTES = 120 * 1024 * 1024
+PCM_BLOCK_FRAMES = 262_144
+MAX_WORDS = 100_000
 VAD_WINDOW = 512
 VAD_CONTEXT = 64
 CHUNK_CONTEXT = RATE * 2
@@ -197,7 +203,7 @@ class Engine:
     def probabilities(self, audio: np.ndarray) -> np.ndarray:
         # Official Silero VAD v6.3 16k ONNX. Sequential windows share the
         # recurrent state and context only within this recording/channel.
-        if audio.ndim != 1 or not len(audio) or not np.isfinite(audio).all():
+        if audio.ndim != 1 or not 0 < len(audio) <= MAX_RECORDING_SECONDS * RATE or not np.isfinite(audio).all():
             raise ValueError("invalid VAD input")
         padded = np.pad(audio, (0, (-len(audio)) % VAD_WINDOW)).astype(np.float32, copy=False)
         state = np.zeros((2, 1, 128), np.float32)
@@ -267,6 +273,8 @@ class Engine:
                     raise ValueError("invalid alignment bounds")
                 clip_words.append((round(a, 3), round(min(b, end/RATE), 3), word))
             join_chunk_words(words, clip_words, core_start, previous_end, start)
+            if len(words) > MAX_WORDS:
+                raise ValueError("transcript exceeds word limit")
             previous_end = end
         return words
 
@@ -274,18 +282,43 @@ class Engine:
 def choose_channels(channels: list[np.ndarray], mix_stereo: bool = False):
     if len(channels) == 1:
         return channels
-    if len(channels) != 2 or channels[0].shape != channels[1].shape:
+    if len(channels) != 2 or channels[0].shape != channels[1].shape or not len(channels[0]):
         raise ValueError("invalid channel layout")
     a, b = channels
     if mix_stereo:
         return [(a+b)*.5]
     # Nearly identical tracks are ambiguous, not evidence of two speakers.
     # Explicit mix is opt-in. Independent telephony channels remain separate.
-    difference = np.sqrt(np.mean((a-b)**2))
-    level = max(np.sqrt(np.mean(a*a)), np.sqrt(np.mean(b*b)))
+    # Blockwise energies: avoid several whole-recording float temporaries.
+    delta_energy = a_energy = b_energy = 0.
+    for offset in range(0, len(a), PCM_BLOCK_FRAMES):
+        aa, bb = a[offset:offset+PCM_BLOCK_FRAMES], b[offset:offset+PCM_BLOCK_FRAMES]
+        delta = aa-bb
+        delta_energy += float(np.dot(delta, delta))
+        a_energy += float(np.dot(aa, aa))
+        b_energy += float(np.dot(bb, bb))
+    difference = np.sqrt(delta_energy / len(a))
+    level = max(np.sqrt(a_energy / len(a)), np.sqrt(b_energy / len(b)))
     if level > 0 and difference / level < .08:
         raise ValueError("near-duplicate stereo tracks; explicit mono mix required")
     return channels
+
+
+def read_pcm(path: Path, rate: int, frames: int) -> np.ndarray:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("invalid decoder output")
+    with wave.open(str(path), "rb") as w:
+        if (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) != (1, 2, rate, frames):
+            raise ValueError("decoder metadata mismatch")
+        samples = np.empty(frames, dtype=np.float32)
+        for offset in range(0, frames, PCM_BLOCK_FRAMES):
+            count = min(PCM_BLOCK_FRAMES, frames-offset)
+            data = w.readframes(count)
+            if len(data) != count * 2:
+                raise ValueError("truncated decoder PCM")
+            samples[offset:offset+count] = np.frombuffer(data, dtype="<i2")
+        samples *= np.float32(1/32768)
+        return samples
 
 
 def transcribe(source: Path, decoder: Path, engine: Engine, mix_stereo: bool = False):
@@ -293,23 +326,27 @@ def transcribe(source: Path, decoder: Path, engine: Engine, mix_stereo: bool = F
         raise ValueError("invalid recording")
     with tempfile.TemporaryDirectory(prefix="ct2-test-") as temp:
         target = Path(temp)
-        p = subprocess.run([str(decoder.resolve()), str(source.resolve()), temp], check=True,
+        p = subprocess.run([str(decoder.resolve()), str(source.resolve()), temp,
+                            "--max-seconds", str(MAX_RECORDING_SECONDS),
+                            "--max-pcm-bytes", str(MAX_PCM_BYTES)], check=True,
                            timeout=180, capture_output=True, env={"PATH":"/usr/bin:/bin","HOME":temp,"TMPDIR":temp})
         meta = json.loads(p.stdout)
         n, rate, frames = meta["channels"], meta["sample_rate"], meta["frames"]
-        if type(n) is not int or n not in (1, 2) or type(rate) is not int or not 8000 <= rate <= 96000 or type(frames) is not int or not 0 < frames <= rate*60:
-            raise ValueError("experimental input limited to 60 seconds")
-        channels = []
-        for i in range(n):
-            with wave.open(str(target / f"channel-{i+1}.wav"), "rb") as w:
-                if (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) != (1,2,rate,frames):
-                    raise ValueError("decoder metadata mismatch")
-                samples = np.frombuffer(w.readframes(frames), dtype="<i2").astype(np.float32)/32768
-            channels.append(samples)
+        if (type(n) is not int or n not in (1, 2) or type(rate) is not int
+                or not 8000 <= rate <= 96000 or type(frames) is not int
+                or not 0 < frames <= rate * MAX_RECORDING_SECONDS
+                or frames * n * 2 > MAX_PCM_BYTES):
+            raise ValueError("recording exceeds experimental duration or PCM byte limit")
+        channels = [read_pcm(target / f"channel-{i+1}.wav", rate, frames) for i in range(n)]
         result = []
         for i, samples in enumerate(choose_channels(channels, mix_stereo)):
             for a,b,word in engine.words(resample(samples,rate)):
-                result.append({"speaker": f"Speaker {i+1}", "start": a, "end": b, "word": word})
+                duration = frames / rate
+                if not 0 <= a <= b <= duration + .002 or a > duration:
+                    raise ValueError("transcript timestamp outside decoded recording")
+                result.append({"speaker": f"Speaker {i+1}", "start": a, "end": min(b, duration), "word": word})
+                if len(result) > MAX_WORDS:
+                    raise ValueError("transcript exceeds word limit")
         if not result:
             raise ValueError("no speech")
         return sorted(result, key=lambda w:(w["start"],w["speaker"]))

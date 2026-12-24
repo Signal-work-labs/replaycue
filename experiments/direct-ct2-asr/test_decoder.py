@@ -20,16 +20,16 @@ class DecoderTests(unittest.TestCase):
         self.out = self.root / "out"
         self.out.mkdir()
 
-    def wav(self, channels):
+    def wav(self, channels, seconds=1):
         path = self.root / "source.wav"
         samples = [(i % 1000, -(i % 1000)) for i in range(16000)]
         with wave.open(str(path), "wb") as writer:
             writer.setparams((channels, 2, 16000, 0, "NONE", "not compressed"))
-            writer.writeframes(b"".join(struct.pack("<" + "h" * channels, *frame[:channels]) for frame in samples))
+            writer.writeframes(b"".join(struct.pack("<" + "h" * channels, *frame[:channels]) for frame in samples)*seconds)
         return path
 
-    def run_decoder(self, source):
-        return subprocess.run([BIN, str(source), str(self.out)], capture_output=True, timeout=20)
+    def run_decoder(self, source, *limits):
+        return subprocess.run([BIN, str(source), str(self.out), *limits], capture_output=True, timeout=20)
 
     def assert_layout(self, channels):
         process = self.run_decoder(self.wav(channels))
@@ -46,6 +46,33 @@ class DecoderTests(unittest.TestCase):
 
     def test_stereo_keeps_channels(self):
         self.assert_layout(2)
+
+    def test_exact_requested_limits(self):
+        p = self.run_decoder(self.wav(1), "--max-seconds", "1", "--max-pcm-bytes", "32000")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)["frames"], 16000)
+
+    def test_duration_exceeded_before_pcm(self):
+        p = self.run_decoder(self.wav(1, 2), "--max-seconds", "1", "--max-pcm-bytes", "128000")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(b"duration limit", p.stderr)
+        self.assertEqual(p.stdout, b"")
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_byte_limit_enforced_for_stereo(self):
+        p = self.run_decoder(self.wav(2), "--max-seconds", "2", "--max-pcm-bytes", "32000")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn(b"PCM byte limit", p.stderr)
+        self.assertEqual(p.stdout, b"")
+        self.assertFalse(list(self.out.iterdir()))
+
+    def test_invalid_limits_refused(self):
+        for seconds, size in [("0","32000"), ("7201","32000"),
+                              ("1","1073741825"), ("+1","32000"), ("1","bad")]:
+            with self.subTest(seconds=seconds, size=size):
+                p = self.run_decoder(self.wav(1), "--max-seconds", seconds, "--max-pcm-bytes", size)
+                self.assertEqual(p.returncode, 2)
+                self.assertEqual(p.stdout, b"")
 
     def test_invalid_input(self):
         path = self.root / "invalid.wav"

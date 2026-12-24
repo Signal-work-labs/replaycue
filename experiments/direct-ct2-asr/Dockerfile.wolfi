@@ -19,7 +19,7 @@ RUN python3.14 -m venv /opt/build-venv \
 FROM runtime AS candidate
 WORKDIR /app
 COPY --from=python-deps /opt/venv /opt/venv
-COPY direct.py test_direct.py test_decoder.py ./
+COPY direct.py test_direct.py test_decoder.py stress_long.py ./
 COPY decoder /usr/local/bin/replaycue-audio-decode
 COPY wolfi-arm64.lock /app/wolfi-arm64.lock
 # Fail closed if the repository resolves any different package version.
