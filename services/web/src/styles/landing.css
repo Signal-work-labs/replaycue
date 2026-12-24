@@ -82,3 +82,18 @@
   .landing-selfhosted { margin-inline: -18px; padding-inline: 18px; }
   .landing-footer { padding-block: 20px; }
 }
+
+/* Dark: same layout, the app's dark panels; the code card is already dark. */
+@media (prefers-color-scheme: dark) {
+  .landing-page { --landing-ink: #ececee; --landing-muted: #a5a5ad; --landing-line: #2a2a2f; --landing-blue: #8ea6f5; }
+  .landing-eyebrow, .landing-secondary { color: #b4b4bc !important; }
+  .landing-eyebrow > span { box-shadow: 0 0 0 4px #18281e; }
+  .landing-primary { background: #3358e0; }
+  .landing-primary:hover { background: #2a4bc4; }
+  .landing-access-note, .landing-footer, .landing-footer a, .landing-preview figcaption { color: #9a9aa3; }
+  .landing-preview, .landing-feature { border-color: var(--landing-line); background: var(--panel); }
+  .landing-preview img { border-color: var(--landing-line); }
+  .landing-proof div, .landing-feature-number { border-color: #34343a; }
+  .landing-feature-number { background: var(--accent-soft); }
+  .landing-selfhosted { background: var(--panel-alt); }
+}

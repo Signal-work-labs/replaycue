@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --bg: #f4f6fa;
   --bg-deep: #f1f4f9;
   --panel: #fff;
@@ -41,6 +41,47 @@
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 
   accent-color: var(--accent);
+}
+
+/* Follows the system setting. Same roles as above; status colours are lighter so they read on dark panels. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113;
+    --bg-deep: #0e0e10;
+    --panel: #18181b;
+    --panel-alt: #1c1c1f;
+    --raised: #232327;
+    --raised-hi: #2c2c31;
+    --text: #ececee;
+    --muted: #a5a5ad;
+    --subtle: #9a9aa3;
+    --line: #2a2a2f;
+    --line-strong: #45454d;
+
+    --accent: #8ea6f5;
+    --accent-light: #a8bbf7;
+    --on-accent: #111113;
+    --accent-soft: #1f2333;
+
+    --high: #f5817c;
+    --high-soft: #341a1b;
+    --medium: #e6b45f;
+    --medium-soft: #2e2416;
+    --low: #6ec891;
+    --low-soft: #18281e;
+    --info: #a8bbf7;
+    --info-soft: #1f2333;
+
+    --mark: #2b3047;
+    --spk-a: #eba665;
+    --spk-b: #ee8ab2;
+    --bar: #8ea6f5;
+    --bar-rose: #ee8ab2;
+    --bar-amber: #eba665;
+    --grid: #26262b;
+
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  }
 }
 
 * {
@@ -2407,3 +2448,14 @@ dialog.confirm-dialog .dialog-actions {
 
 .coaching-queue-filter { display: grid; gap: .375rem; margin: 0 0 1rem; max-width: 17rem; }
 .coaching-queue-filter select { width: 100%; min-height: 2.75rem; }
+
+/* Dark overrides for rules above that use fixed light colours; kept last so they win. */
+@media (prefers-color-scheme: dark) {
+  .success { border-color: #2b4a36; background: var(--low-soft); color: var(--low); }
+  .workspace-sidebar { background: #0c0c0e; border-color: var(--line); }
+  .workspace-nav a[aria-current="page"], .workspace-avatar { background: #27272b; }
+  .workspace-account { border-top-color: var(--line); }
+  .workspace-nav a, .workspace-account small { color: #b4b4bc; }
+  .seg-ctl button[aria-pressed="true"],
+  .tabs .tab[aria-selected="true"] { background: var(--raised-hi); color: var(--text); }
+}

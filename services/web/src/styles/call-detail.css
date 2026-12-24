@@ -15,6 +15,14 @@
   --radius-lg: 12px;
 }
 
+@media (prefers-color-scheme: dark) {
+  .call-workspace.call-review,
+  .call-review-header {
+    --accent: inherit; --accent-light: inherit; --accent-soft: inherit; --panel: inherit; --panel-alt: inherit;
+    --bg-deep: inherit; --text: inherit; --subtle: inherit; --muted: inherit; --line: inherit; --line-strong: inherit;
+  }
+}
+
 .call-topbar.call-review-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
