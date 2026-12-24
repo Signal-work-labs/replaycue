@@ -1,74 +1,16 @@
-# Qualification override ONLY. Never apply to the live project.
-# Run scripts/qualify-native-release.sh, which supplies a fresh project,
-# sanitized environment, exact local image IDs and pinned public fixtures.
+# Qualification only: same base + production compose, isolated synthetic project.
 services:
   db:
     ports: !reset []
   minio:
     ports: !reset []
   api:
-    build: !reset null
-    image: ${REPLAYCUE_APP_IMAGE:?exact local app image ID required}
-    pull_policy: never
     ports: !reset []
   worker:
-    build: !reset null
-    image: ${REPLAYCUE_APP_IMAGE:?exact local app image ID required}
-    pull_policy: never
     environment:
-      CALLSIGHT_ASR_PROVIDER: direct_ct2
-      CALLSIGHT_DIRECT_CT2_SOCKET: /socket/asr.sock
       CALLSIGHT_DIARIZATION: ""
-    depends_on:
-      native-asr:
-        condition: service_healthy
-    group_add: ["65532"]
-    volumes:
-      - native-socket:/socket:ro
-  socket-init:
-    image: ${REPLAYCUE_NATIVE_IMAGE:?exact local native image ID required}
-    pull_policy: never
-    user: "0:0"
-    cap_drop: [ALL]
-    cap_add: [CHOWN, FOWNER]
-    security_opt: [no-new-privileges:true]
-    network_mode: none
-    read_only: true
-    volumes:
-      - native-socket:/socket
-    command: ["/bin/sh", "-ec", "test -z \"$$(ls -A /socket)\"; chmod 0750 /socket; chown 65532:65532 /socket"]
-  native-asr:
-    image: ${REPLAYCUE_NATIVE_IMAGE:?exact local native image ID required}
-    pull_policy: never
-    user: "65532:65532"
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    network_mode: none
-    read_only: true
-    mem_limit: 2g
-    cpus: 2
-    pids_limit: 128
-    tmpfs:
-      - /tmp:rw,nosuid,nodev,noexec,size=256m
-    depends_on:
-      socket-init:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "test", "-S", "/socket/asr.sock"]
-      interval: 2s
-      timeout: 2s
-      retries: 90
-    volumes:
-      - native-socket:/socket
-      - type: bind
-        source: ${REPLAYCUE_ASSETS:?verified local model and fixtures directory required}
-        target: /fixtures
-        read_only: true
-        bind:
-          create_host_path: false
-    command: ["/usr/local/bin/native-asr", "--socket", "/socket/asr.sock", "/fixtures/model", "/fixtures/vad.onnx", "${REPLAYCUE_MODEL_KIND:?explicit model kind required}", "${REPLAYCUE_LANGUAGE:?explicit language required}"]
-volumes:
-  native-socket:
+  proxy:
+    ports: !reset []
 networks:
   default:
     internal: true

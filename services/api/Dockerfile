@@ -1,3 +1,4 @@
+# API and queue worker only. Native ASR is a separate network-isolated image.
 FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS web-build
 
 WORKDIR /web
@@ -8,7 +9,7 @@ RUN npx tsc --noEmit && npx vite build --outDir /web/dist
 
 
 # Ubuntu Noble has vendor patches for CVE-2026-151128 and CVE-2026-151129.
-# Keep a glibc runtime for the pinned ARM64 manylinux ASR wheels.
+# Keep the vendor-patched glibc runtime for the locked application wheels.
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 RUN apt-get -o APT::Update::Error-Mode=any update \
@@ -22,20 +23,15 @@ RUN python3.12 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 
 WORKDIR /app
-COPY services/api/pyproject.toml services/api/requirements-asr.txt services/api/requirements-build.txt ./
+COPY services/api/pyproject.toml services/api/requirements-app.txt services/api/requirements-build.txt ./
 COPY services/api/src ./src
 COPY --from=web-build /web/dist ./src/callsight/static
-# Add diarize for speaker separation in mono recordings (CPU PyTorch):
-#   docker compose build --build-arg EXTRAS=asr,diarize
-ARG EXTRAS=asr
-# PyPI's torch bundles ~4 GB of CUDA libraries; the worker runs on CPU, so add the CPU index
-# (its +cpu builds win on version). Resolved in one pass: preinstalling torch made pip backtrack.
-RUN case "${EXTRAS}" in \
-      asr) pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements-build.txt -r requirements-asr.txt \
-           && pip install --no-cache-dir --no-index --no-build-isolation ".[asr]" && pip check ;; \
-      *diarize*) pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu ".[${EXTRAS}]" ;; \
-      *) pip install --no-cache-dir ".[${EXTRAS}]" ;; \
-    esac
+# Application-only runtime: no media/model dependencies. Keep the exact
+# package inventory and lock; never install then hide a vulnerable package.
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements-build.txt -r requirements-app.txt \
+    && pip install --no-cache-dir --no-index --no-build-isolation . \
+    && pip check \
+    && python -c 'import importlib.util as i; assert all(i.find_spec(m) is None for m in ("av","faster_whisper","ctranslate2","onnxruntime","tokenizers","numpy"))'
 
 # Retain the former Debian image's UID/GID and mounted Whisper cache path.
 # Some official Noble images allocate 1000 to ubuntu; only rename that known account.

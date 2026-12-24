@@ -1,7 +1,12 @@
 # Deploying Callsight
 
 A production setup on one Linux host with Docker: TLS at an nginx proxy, nothing else exposed,
-required secrets, backups. Everything here was run end to end before release (see "Checked").
+required secrets, backups. The legacy deployment was exercised before release (see "Checked").
+
+**Native release draft: do not deploy or merge yet.** The canonical app image no
+longer embeds FFmpeg. Review [native qualification](native-release-qualification.md)
+and update the coordinated deployment controller before any migration. Existing
+production keeps its current image and configuration until separately approved.
 
 ## 1. Prepare
 
@@ -42,7 +47,7 @@ SMTP remains available as a fallback when no Resend API key is configured. See
 [Resend's send email API](https://resend.com/docs/api-reference/emails/send-email).
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
 # API keys remain available for scripts and integrations.
 ```
 
@@ -54,8 +59,7 @@ What the production override changes:
 - **Every service restarts** unless stopped.
 - The HTTP→HTTPS redirect assumes the standard port 443.
 
-To separate speakers in mono recordings, build with `--build-arg EXTRAS=asr,diarize` and set
-`CALLSIGHT_DIARIZATION=pyannote` and `HF_TOKEN` (see the README).
+Native mono diarization is not yet supported. Keep existing configured legacy installations unchanged until a compatible solution is verified.
 
 ## 3. Back up and restore
 
@@ -74,7 +78,7 @@ COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml" script
 ## 4. Upgrade
 
 ```bash
-git pull && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+ # STOP: the two-role legacy updater must not deploy this native draft.
 ```
 
 Database migrations apply automatically when the API and worker start. Take a backup first.
@@ -92,62 +96,34 @@ Compose project and a self-signed certificate:
   restore. The call came back with a byte-identical 720 KB recording, and no temporary files were
   left behind.
 
-### Exact-image release preflight (API and worker)
+### Exact-image native release preflight (not deployment)
 
-Use the same Docker daemon and platform as the intended rollout, and keep the current
-Compose project name, files and environment. These commands are **preflight and planning**;
-none starts/recreates production workloads:
-
-```sh
-python3 scripts/release_preflight.py preflight FULL_APPROVED_GIT_SHA
-```
-
-The clean build context is an archive of that commit, not the mounted working tree or
-its local environment files. It labels the image, records its exact ID and migration
-file hashes, and proves non-root API startup, rendered frontend assets, signed-out calls
-denial, worker imports and writable worker cache in network-disabled containers. It does
-not download an ASR model, check credentials, mutate the database or verify live connector
-operations. Release images are exact artifacts, but independent rebuilds need not be
-byte-identical because upstream dependencies and base tags can change.
-
-Supply the reported IDs back to the preflight with `--api sha256:… --worker sha256:… --override`
-to write a JSON Compose override (Compose accepts JSON). Before any service switch, record
-the **running** API and worker containers' `.Image` values using `docker inspect`, not their
-mutable tags, and retain both images from pruning. Back up Postgres and object storage and
-verify a restore is possible. Record the actual database migration versions as a JSON
-array using a short-lived read-only transaction on the existing DB, for example the SQL
-`SELECT COALESCE(json_agg(version ORDER BY version), '[]'::json) FROM schema_migrations;`.
-Do not copy DB credentials into command output or artifact files.
-
-On a failed rollout, get that version list **again**, after the candidate is stopped
-and before rollback, from the same production database. Run:
+Build the canonical application and native sidecar from the same full revision,
+then pass the local immutable image IDs, not mutable tags:
 
 ```sh
-python3 scripts/release_preflight.py rollback \
-  --previous-api sha256:… --previous-worker sha256:… \
-  --candidate-api sha256:… --candidate-worker sha256:… \
-  --applied current-schema.json > rollback.compose.json
+python3 scripts/native_release_preflight.py FULL_APPROVED_GIT_SHA APP_SHA256 NATIVE_SHA256
+bash scripts/qualify-native-release.sh APP_SHA256 NATIVE_SHA256 PINNED_ASSETS english en
 ```
 
-If and only if that succeeds and an operator confirms there were no non-migration
-data-format incompatibilities, append the generated override to the **same** deployment
-Compose files and run `up -d --no-build --no-deps api worker` under the same project,
-with no `down`, volume deletion, or other services recreated. Verify both new
-containers' `.Image` values against the recorded IDs and recheck public health and
-signed-out access. A failed planner invalidates the output; never use an empty or old
-override. Any changed, new, missing or unknown migration blocks this path (even
-apparently additive SQL); recover by a reviewed forward fix or a tested restore.
-Exact rollback of the proxy, database, object store or other services is outside
-this API/worker planner. Use that stack's separate change and recovery procedure.
+The old two-role preflight refuses to issue an override for the new topology.
+The production Compose refuses to resolve without the explicit app and native
+images, pinned model assets and model/language selection. Before any release,
+coordinate all three roles, validate migrations, record prior immutable images
+and exact original Compose configuration, and verify backup/restore. Native
+spool and socket directories must be private and empty at startup. Crash cleanup
+and job claim renewal are not yet qualified. Do not delete a stale spool or
+socket automatically; first stop and inspect the owning worker/service with
+the operator. No destructive or automatic rollback is authorized by a passing
+planner.
 
 ## Dependency maintenance
 
-The default Python 3.12 ASR image and CI use hash-verified requirements files. The
+The canonical Python 3.12 app-only image and CI use hash-verified requirements files. The
 application package is built offline with locked pip and setuptools versions, and
-the default image uses digest-pinned Node and Ubuntu Noble bases with Ubuntu's signed Python 3.12 packages in an isolated virtual environment. Optional custom
-Docker extras (including diarization with its separate PyTorch CPU index) still
-use their existing installer and are **not** covered by the default ASR lock or
-candidate image scan. Do not treat those custom builds as verified by this CI.
+the default image uses digest-pinned Node and Ubuntu Noble bases with Ubuntu's signed Python 3.12 packages in an isolated virtual environment. Legacy ASR and optional diarization remain separate Python code paths, not
+installed in the canonical app container. The native worker has a separate
+locked source, vendor binary and package inventory.
 
 To regenerate the locks, review changes to all four files and run the same CI
 before merging. From the repository root:
@@ -163,7 +139,7 @@ printf 'pip-audit==2.10.1\n' | uv pip compile --no-header --universal --python-v
 PR CI and a weekly default-branch run audit pinned Python dependencies (any
 reported vulnerability fails), npm dependencies (moderate or higher fails), and
 the exact locally built ARM64 API/worker image (high/critical vulnerabilities
-fail). Scanner errors also fail. Grype is fetched from its official release and
+fail) and native inference image (medium or higher findings fail). Scanner errors also fail. Grype is fetched from its official release and
 checked against the pinned SHA-256 before execution; update its version and
 checksum together after reviewing the official release. These checks do not
 publish or deploy images. Dependabot is configured for reviewable weekly
@@ -171,17 +147,11 @@ dependency-update PRs; GitHub repository security settings are unchanged.
 Do not bypass or auto-merge failed security checks. These gates detect known
 advisories only, not every possible flaw.
 
-The worker uses PyAV 19.1 (official wheels bundle FFmpeg 9.1) to address
-FFmpeg 8.1.3 findings including CVE-2026-135736. Faster-whisper 1.2.1
-has not released its PyAV 19 compatibility fix, so the worker decodes
-directly to 16 kHz arrays and passes those to Whisper. The candidate
-smoke test verifies mono and stereo waveform decoding and verifies that
-the transcription entrypoint passes numerical arrays, without downloading
-a model. Optional ASR now requires Python 3.12+; text-only Python 3.10
-support is unchanged. This removes the identified older FFmpeg wheel
-but does not imply that every FFmpeg or Debian advisory is resolved.
-Any remaining high/critical findings still block candidate CI.
-
+The legacy worker used PyAV 19.1 and bundled FFmpeg 9.1; the replacement
+application Dockerfile installs no PyAV or faster-whisper. The separate native
+runtime uses the pinned Symphonia decoder, CTranslate2 and ONNX Runtime
+libraries; it contains neither Python nor SQLite. Real audio, Postgres queue,
+MinIO, report and ranged playback qualification is required on these images.
 
 Ubuntu Noble was selected because Ubuntu reports patches for the critical
 Perl CVE-2026-151128 and CVE-2026-151129 in 5.38.2-3.2ubuntu0.9. The image
@@ -190,5 +160,5 @@ the ARM64 candidate probe checks Python, glibc, appuser ownership, workdir,
 home and dependency integrity. The old UID/GID (1000) and mounted model
 cache path are preserved. Candidate-only checks do not invalidate historical
 rollback images; health, image identity and migration parity still apply.
-Remaining advisories (including unresolved FFmpeg findings) continue to fail
-the security scanner. This is a candidate, not a claim of a clean scan.
+Any findings above the unchanged respective gates continue to fail CI. This is
+a candidate, not a claim of complete security or production readiness.

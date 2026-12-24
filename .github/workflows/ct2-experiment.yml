@@ -11,11 +11,14 @@ on:
       - "services/api/src/callsight/worker.py"
       - "services/api/src/callsight/config.py"
       - "services/api/requirements-app.txt"
-      - "services/api/Dockerfile.app-only"
+      - "services/api/Dockerfile"
       - "scripts/test-isolated-asr.sh"
       - "scripts/qualify-native-release.sh"
       - "scripts/native_release*.py"
       - "docker-compose.native-candidate.yml"
+      - "docker-compose.yml"
+      - "docker-compose.prod.yml"
+      - "scripts/native_release_smoke.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -94,7 +97,7 @@ jobs:
             --mount "type=bind,src=$RUNNER_TEMP/ct2-assets,dst=/fixtures,readonly" replaycue-ct2-reference \
             python stress_long.py --source /fixtures/silent-10min-stereo-48k.wav --decoder /usr/local/bin/replaycue-audio-decode --model /fixtures/model --vad /fixtures/vad.onnx
       - name: Build clean application-only ARM64 candidate
-        run: docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -f services/api/Dockerfile.app-only -t replaycue-app-only-experiment .
+        run: docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -f services/api/Dockerfile -t replaycue-app-only-experiment .
       - name: Build SQLite-free native inference runtime
         run: bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-reference
       - name: Verify actual native worker integration over a private Unix socket

@@ -6,6 +6,14 @@ import release_preflight as release
 
 
 class ReleasePreflightTests(unittest.TestCase):
+    def test_legacy_two_role_preflight_refuses_native_rollout(self):
+        import contextlib, io, sys
+        with patch.object(sys, "argv", ["release_preflight.py", "preflight", "a" * 40]), \
+             patch.object(release, "build") as build, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                release.main()
+            build.assert_not_called()
+
     def test_image_identity_must_not_be_mutable(self):
         with patch.object(release, "command") as command:
             with self.assertRaisesRegex(ValueError, "sha256"):

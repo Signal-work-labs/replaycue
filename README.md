@@ -75,7 +75,11 @@ python -m pytest
 ../../scripts/test-services.sh down
 ```
 
-## Quick start (about 2 minutes)
+## Native candidate quick start (draft)
+
+First build both ARM64 images and provision the pinned offline model as described in
+[Native release qualification](docs/native-release-qualification.md). The Docker
+stack now requires the native service; do not apply it to a live deployment.
 
 ```bash
 docker compose up --build -d
@@ -170,7 +174,12 @@ curl -s localhost:8000/v1/analyze -H "Authorization: Bearer $KEY" -H 'content-ty
   the body streams in. Uploads are authenticated before any of the body is read. Rate limiting
   is left to the reverse proxy, because behind a proxy every client shares one address.
 
-### Mono recordings: separating speakers (opt-in)
+### Mono recordings: separating speakers (legacy provider only)
+
+The native Docker candidate does not yet support mono diarization. The historical
+Pyannote instructions below apply only to an independently installed legacy provider,
+not to the canonical Dockerfile. Do not deploy the native candidate over a configured
+diarization installation.
 
 Stereo phone recordings already get one speaker per channel. Mono recordings (Zoom, Meet,
 Teams exports) are one speaker unless diarization is on. With it, [pyannote](https://github.com/pyannote/pyannote-audio)
@@ -178,8 +187,7 @@ finds who spoke when and each transcribed word is given to the speaker talking a
 
 1. Accept the model's terms (free account) at https://huggingface.co/pyannote/speaker-diarization-community-1
    and create a read-only token.
-2. Build the image with CPU-only PyTorch and pyannote (1.9 GB, against 0.6 GB without):
-   `docker compose build --build-arg EXTRAS=asr,diarize`
+2. For a legacy local Python installation, install the optional diarization extra in an isolated environment.
 3. Set `CALLSIGHT_DIARIZATION=pyannote` and `HF_TOKEN=<token>`, then start the worker.
 
 Speakers come out as "Speaker 1", "Speaker 2", ... in order of first speaking; rename them

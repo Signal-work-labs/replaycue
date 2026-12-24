@@ -11,6 +11,9 @@ on:
       - "scripts/qualify-native-release.sh"
       - "scripts/native_release*.py"
       - "docker-compose.native-candidate.yml"
+      - "docker-compose.yml"
+      - "docker-compose.prod.yml"
+      - "scripts/native_release_smoke.py"
       - ".github/workflows/native-asr.yml"
   workflow_dispatch:
 permissions:
@@ -71,7 +74,7 @@ jobs:
       - name: Build and verify native runtime (no Python, SQLite or FFmpeg)
         run: bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-reference
       - name: Build separate app-only candidate
-        run: docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -f services/api/Dockerfile.app-only -t replaycue-app-only-experiment .
+        run: docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -f services/api/Dockerfile -t replaycue-app-only-experiment .
       - name: Native queue worker, wire framing, parity and 600s limit
         run: bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" replaycue-ct2-reference
       - name: Extended native V2 long recording qualification

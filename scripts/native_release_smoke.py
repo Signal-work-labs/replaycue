@@ -72,3 +72,30 @@ with httpx.Client(base_url=origin, timeout=30) as client:
         state.write_text(json.dumps({"org": name, "call_id": call_id, "segments": detail["segments"], "duration_s": detail["duration_s"]}))
         print("Real HTTP upload, MinIO, Postgres queue, ASR, report and ranged playback passed:",
               round(detail["duration_s"], 1), "seconds,", len(detail["segments"]), "turns,", word_count, "words")
+
+    # Exercise a second real recording/format without the reference Python service.
+    if not verify_previous and not legacy_rehearsal:
+        other = Path("/tmp/native-qualification-jfk.flac")
+        assert hashlib.sha256(other.read_bytes()).hexdigest() == "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715"
+        with other.open("rb") as recording:
+            response = client.post("/v1/calls/upload", files={"file": ("speech.flac", recording)}, data={"call_id": name+"-second"})
+        assert response.status_code == 202, response.status_code
+        second_id = response.json()["id"]
+        for _ in range(180):
+            detail2 = client.get(f"/v1/calls/{second_id}").json()
+            if detail2["status"] == "failed":
+                raise AssertionError("second real worker job failed: " + str(detail2.get("error")))
+            if detail2["status"] == "done":
+                break
+            time.sleep(2)
+        else:
+            raise AssertionError("second real recording did not finish")
+        transcript2 = " ".join(turn["text"] for turn in detail2["segments"])
+        assert len(transcript2.split()) >= 15 and "country" in transcript2.lower()
+        assert 10 <= detail2["duration_s"] <= 12 and detail2["summary"] and detail2["stats"]
+        assert detail2["speakers"] == ["Speaker 1"]
+        response = client.get(f"/v1/calls/{second_id}/recording", headers={"Range": "bytes=0-15"})
+        assert response.status_code == 206 and response.content == other.read_bytes()[:16]
+        with store.connect(settings.database_url) as conn:
+            assert conn.execute("SELECT 1").fetchone() is not None
+        print("Second real FLAC upload, Postgres queue, report and playback passed:", len(transcript2.split()), "words")

@@ -79,8 +79,10 @@ environment risk; it is never the candidate service or shipped in the native
 image. No SQLite data migration is necessary: all application persistence
 already uses Postgres (including job claims, reports and transcript records).
 The inference service is deliberately stateless and network-disabled.
-The legacy production FFmpeg image and its existing security gate remain
-unchanged and blocked until production provider parity is established.
+The required Docker release-candidate check now builds the canonical app-only
+image plus native service, and retains both strict gates. The running legacy
+production FFmpeg image is unchanged until provider parity and rollout are
+qualified. Do not merge or deploy this draft.
 
 ### Local qualification evidence (2026-12-24)
 

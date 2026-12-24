@@ -36,6 +36,7 @@ if mode == "native-worker":
     assert all(importlib.util.find_spec(m) is None for m in
                ("av", "faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "numpy"))
     assert create_worker_asr(Settings(asr_provider="direct_ct2", direct_ct2_socket="/socket/asr.sock")).name == "direct_ct2"
+    assert create_worker_asr(Settings(asr_provider="native_ct2_long", direct_ct2_socket="/socket/asr.sock")).name == "native_ct2_long"
 if mode == "worker":
     assert os.access(Path.home() / ".cache", os.W_OK), "cache directory is not writable"
     import faster_whisper
@@ -175,6 +176,7 @@ def main():
     preflight.add_argument("--api")
     preflight.add_argument("--worker")
     preflight.add_argument("--override", action="store_true")
+    preflight.add_argument("--native", help="exact local native ASR image ID")
     plan = sub.add_parser("rollback")
     for name in ("previous-api", "previous-worker", "candidate-api", "candidate-worker", "applied"):
         plan.add_argument("--" + name, required=True)
@@ -183,10 +185,10 @@ def main():
         if args.action == "preflight":
             if not REV.fullmatch(args.revision) or bool(args.api) != bool(args.worker):
                 parser.error("provide the full revision and either both exact image IDs or neither")
-            api = args.api or build(args.revision)
-            result = pair(api, args.worker or api, args.revision)
-            if args.override:
-                result = override(result)
+            if not args.native or not args.api or args.api != args.worker or args.override:
+                parser.error("native release requires exact matching API/worker IDs and --native; legacy two-role rollout is unsafe")
+            from native_release_preflight import candidate as native_candidate
+            result = native_candidate(args.api, args.native, args.revision)
         else:
             previous = pair(args.previous_api, args.previous_worker)
             candidate = pair(args.candidate_api, args.candidate_worker)

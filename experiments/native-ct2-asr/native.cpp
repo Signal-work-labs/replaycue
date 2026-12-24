@@ -263,25 +263,38 @@ Samples resample_extended(const Samples& in, int hz) {
   return out;
 }
 
-bool duplicate_channels(const fs::path& a, const fs::path& b, int hz, size_t frames) {
+enum class StereoRelation { Distinct, Duplicate, Ambiguous };
+
+StereoRelation stereo_relation(const fs::path& a, const fs::path& b, int hz, size_t frames) {
   double aa = 0, bb = 0, dd = 0;
-  // Check stereo identity across the full recording without loading either track.
+  bool different_window = false;
+  // A globally similar recording can still contain a separate quiet speaker.
+  // Check every quarter-second, not just the whole-file average. Very low
+  // codec noise is tolerated, but an independently active channel is not.
   for (size_t offset = 0; offset < frames;) {
-    size_t count = std::min(frames - offset, size_t(hz) * 4);
+    size_t count = std::min(frames - offset, size_t(hz) / 4);
     auto x = read_pcm_range(a, hz, frames, offset, count);
     auto y = read_pcm_range(b, hz, frames, offset, count);
+    double aw = 0, bw = 0, dw = 0;
     for (size_t i = 0; i < count; ++i) {
       double p = x[i], q = y[i];
-      aa += p * p; bb += q * q; dd += (p - q) * (p - q);
+      aw += p * p; bw += q * q; dw += (p - q) * (p - q);
     }
+    aa += aw; bb += bw; dd += dw;
+    double level = std::sqrt(std::max(aw, bw) / count);
+    if (std::sqrt(dw / count) > std::max(.003, .10 * level))
+      different_window = true;
     offset += count;
   }
-  double level = std::max(std::sqrt(aa / frames), std::sqrt(bb / frames));
-  return level > 0 && std::sqrt(dd / frames) / level < .08;
+  double level = std::sqrt(std::max(aa, bb) / frames);
+  if (level == 0 || std::sqrt(dd / frames) / level >= .08)
+    return StereoRelation::Distinct;
+  return different_window ? StereoRelation::Ambiguous : StereoRelation::Duplicate;
 }
 
 std::vector<Word> extended_words(const fs::path& path, int hz, size_t frames,
-                                 Engine& engine, Clock::time_point deadline) {
+                                 Engine& engine, Clock::time_point deadline,
+                                 const std::optional<fs::path>& mix = std::nullopt) {
   std::vector<Word> all;
   int prev_end = 0;
   const uint64_t core_size = uint64_t(hz) * block_seconds;
@@ -290,7 +303,14 @@ std::vector<Word> extended_words(const fs::path& path, int hz, size_t frames,
     require(Clock::now() < deadline, "extended inference deadline");
     uint64_t start = core > context_size ? core - context_size : 0;
     uint64_t end = std::min<uint64_t>(frames, core + core_size + context_size);
-    auto audio = resample_extended(read_pcm_range(path, hz, frames, start, end-start), hz);
+    auto input = read_pcm_range(path, hz, frames, start, end-start);
+    if (mix) {
+      auto right = read_pcm_range(*mix, hz, frames, start, end-start);
+      for (size_t j = 0; j < input.size(); ++j)
+        input[j] = (input[j] + right[j]) * .5f;
+    }
+    auto audio = resample_extended(input, hz);
+    Samples().swap(input);
     auto words = engine.words(audio);
     require(Clock::now() < deadline, "extended inference deadline");
     double offset_s = double(start) / hz;
@@ -350,8 +370,13 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
     for (size_t i = 0; i < n; i++)
       channels.push_back(read_pcm(channel_path(i), hz, frames));
   }
+  bool downmix = false;
   if (n == 2 && limits.extended) {
-    require(!duplicate_channels(channel_path(0), channel_path(1), hz, frames), "near-duplicate stereo");
+    auto relation = stereo_relation(channel_path(0), channel_path(1), hz, frames);
+    require(relation != StereoRelation::Ambiguous, "ambiguous near-duplicate stereo");
+    // Treat two recordings of the same speech as one logical speaker.
+    // Average both tracks, never drop one or label them as two speakers.
+    downmix = relation == StereoRelation::Duplicate;
   } else if (n == 2) {
     double a = 0, b = 0, d = 0;
     for (size_t i = 0; i < frames; i++) {
@@ -368,10 +393,11 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
   // identity.
   std::vector<Word> words;
   double duration = double(frames) / hz;
-  for (size_t i = 0; i < n; i++) {
+  for (size_t i = 0; i < (downmix ? 1 : n); i++) {
     std::vector<Word> w;
     if (limits.extended) {
-      w = extended_words(channel_path(i), hz, frames, engine, deadline);
+      w = extended_words(channel_path(i), hz, frames, engine, deadline,
+                         downmix ? std::optional<fs::path>(channel_path(1)) : std::nullopt);
     } else {
       auto audio = resample(channels[i], hz);
       Samples().swap(channels[i]);
@@ -409,7 +435,7 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
   }
   return {{"version", 1},
           {"duration_seconds", duration},
-          {"stereo", n == 2},
+          {"stereo", n == 2 && !downmix},
           {"words", rows}};
 }
 void read_exact(int fd, void* ptr, size_t len, Clock::time_point deadline) {

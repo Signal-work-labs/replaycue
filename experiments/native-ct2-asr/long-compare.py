@@ -56,6 +56,24 @@ print("V2 continuous 660-second speech preserved all six intervals:", dict(count
 source = ROOT/"990s-gap.wav"
 assert wire.MAX_UPLOAD < source.stat().st_size < wire.LONG_MAX_UPLOAD
 asr = create_worker_asr(Settings(asr_provider="native_ct2_long", direct_ct2_socket=SOCKET))
+# The real JFK FLAC is two nearly identical channels of the same speech.
+# V2 must transcribe it once, never falsely assign a second speaker.
+jfk = asr.transcribe(str(ROOT/"jfk.flac"), "dual-mono-public-speech")
+assert abs(jfk.duration_s-11) < .001 and not jfk.stereo
+assert {s.speaker for s in jfk.segments} == {"Speaker 1"}
+assert "country" in " ".join(s.text for s in jfk.segments).lower()
+print("V2 real stereo FLAC correctly downmixed to a single logical speaker")
+distinct = asr.transcribe(str(ROOT/"distinct-stereo.wav"), "distinct-public-stereo")
+assert distinct.stereo and {s.speaker for s in distinct.segments} == {"Speaker 1", "Speaker 2"}
+assert abs(distinct.duration_s-40) < .001
+assert max(s.start_s for s in distinct.segments if s.speaker=="Speaker 2") >= 20
+try:
+    asr.transcribe(str(ROOT/"ambiguous-stereo.wav"), "ambiguous-public-stereo")
+except ValueError as exc:
+    assert "recording rejected" in str(exc)
+else:
+    raise AssertionError("ambiguous partially independent stereo was accepted")
+print("V2 distinct stereo preserved both speakers; ambiguous stereo rejected")
 transcript = asr.transcribe(str(source), "public-long-recording")
 assert transcript.duration_s == 990 and not transcript.stereo
 early = sum(len(s.text.split()) for s in transcript.segments if s.start_s < 110)

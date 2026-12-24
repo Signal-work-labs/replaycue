@@ -21,8 +21,11 @@ work="$(mktemp -d)"
 compose() {
   env -i HOME="$HOME" PATH="$PATH" REPLAYCUE_APP_IMAGE="$app" REPLAYCUE_NATIVE_IMAGE="$native" \
     REPLAYCUE_ASSETS="$assets" REPLAYCUE_MODEL_KIND="$kind" REPLAYCUE_LANGUAGE="$language" \
+    POSTGRES_PASSWORD=callsight-dev-only MINIO_ROOT_PASSWORD=callsight-dev-only \
+    CALLSIGHT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+    CALLSIGHT_PUBLIC_URL=http://localhost:8000 \
     docker compose --env-file /dev/null --project-name "$project" \
-      -f "$root/docker-compose.yml" -f "$root/docker-compose.native-candidate.yml" "$@"
+      -f "$root/docker-compose.yml" -f "$root/docker-compose.prod.yml" -f "$root/docker-compose.native-candidate.yml" "$@"
 }
 # Fail before startup unless the rendered config matches the intended isolation.
 compose config --format json | python3 -c '
@@ -37,7 +40,12 @@ for role in ("native-asr","socket-init"):
  assert s[role]["image"]==native and s[role]["network_mode"]=="none" and s[role]["read_only"]
  assert not s[role].get("environment") and not s[role].get("ports")
 assert s["native-asr"]["user"]=="65532:65532"
-assert s["worker"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="direct_ct2"
+assert s["worker"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_long"
+assert s["worker"]["environment"]["CALLSIGHT_DATABASE_URL"]=="postgresql://callsight:callsight-dev-only@db:5432/callsight"
+assert s["native-asr"]["command"][1]=="--socket-long"
+assert s["native-asr"]["command"][-1]=="/spool"
+assert [v["target"] for v in s["worker"]["volumes"]]==["/socket"]
+assert not s["proxy"].get("ports")
 assert s["worker"]["environment"]["CALLSIGHT_DIARIZATION"]==""
 assert not s["db"].get("ports") and not s["minio"].get("ports")
 assert all(not v.get("external") and v["name"].startswith(project+"_") for v in c["volumes"].values())
@@ -63,9 +71,10 @@ for service in api worker native-asr; do
   test "$(docker inspect "$container" --format '{{.Image}}')" = "$expected"
 done
 compose cp "$assets/phone.ogg" api:/tmp/native-qualification.ogg
+compose cp "$assets/jfk.flac" api:/tmp/native-qualification-jfk.flac
 compose cp "$root/scripts/native_release_smoke.py" api:/tmp/native-release-smoke.py
 compose exec -T api python /tmp/native-release-smoke.py
-compose exec -T native-asr cat /sys/fs/cgroup/memory.peak
+compose exec -T native-asr sh -ec 'test -z "$(ls -A /spool)"; echo "Native spool empty after processing"; cat /sys/fs/cgroup/memory.peak'
 
 if [ -n "$previous" ]; then
   # Snapshot only actual schema versions and synthetic test state.
@@ -99,7 +108,16 @@ services:
     pull_policy: never
     environment:
       CALLSIGHT_WHISPER_MODEL: /fixtures/model
-    volumes:
+      CALLSIGHT_ASR_PROVIDER: whisper
+      CALLSIGHT_DIRECT_CT2_SOCKET: ""
+    depends_on: !override
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    group_add: !reset []
+    volumes: !override
+      - whisper-cache:/home/appuser/.cache
       - type: bind
         source: ${REPLAYCUE_ASSETS:?}
         target: /fixtures

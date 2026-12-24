@@ -29,6 +29,8 @@ docker run --rm --network none --read-only --user 0:0 --cap-drop ALL --cap-add C
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 256m --pids-limit 64 -v "$assets:/fixtures:ro" -v "$sample:/sample" "$native" sh -ec '
     echo "4aa8dbc00718617339a95f41727d74ae44db1df1e89ca781ecb23636de25224d  /fixtures/phone.ogg" | sha256sum -c -
+    echo "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715  /fixtures/jfk.flac" | sha256sum -c -
+    cp /fixtures/jfk.flac /sample/jfk.flac
     mkdir /sample/raw
     /usr/local/bin/replaycue-audio-decode /fixtures/phone.ogg /sample/raw
   '
@@ -52,6 +54,21 @@ def create(path,repeats,quiet=0):
 create(Path("/sample/110s.wav"),1)
 create(Path("/sample/660s.wav"),6)
 create(Path("/sample/990s-gap.wav"),2,770)
+# Construct stereo channel controls exclusively from the pinned spoken excerpt.
+def stereo_file(path, left, right):
+ assert len(left)==len(right)
+ interleaved=bytearray(2*len(left))
+ interleaved[0::4]=left[0::2]; interleaved[1::4]=left[1::2]
+ interleaved[2::4]=right[0::2]; interleaved[3::4]=right[1::2]
+ with wave.open(str(path),"wb") as f:
+  f.setparams((2,2,rate,0,"NONE","not compressed")); f.writeframes(interleaved)
+# Each active channel has its own separate 20 seconds of the public recording.
+part=pcm[:40*rate]; silence=bytes(len(part))
+stereo_file(Path("/sample/distinct-stereo.wav"),part+silence,silence+part)
+# A lengthy duplicate speech recording with a short independent channel at
+# its end must not be treated as a harmless dual mono recording.
+tail=pcm[2*rate:2*rate+rate//2]
+stereo_file(Path("/sample/ambiguous-stereo.wav"),pcm+bytes(len(tail)),pcm+tail)
 if os.environ["FULL_LIMIT"] == "true":
  # Sparse PCM file at the exact existing 500 MiB API boundary. Public
  # speech early and late; middle is zero-valued silence, not fabricated speech.
