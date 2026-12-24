@@ -21,12 +21,13 @@ SPEAKERS = ("Speaker 1", "Speaker 2")  # left, right channel
 TURN_GAP_S = 1.0
 
 
-def split_on_pauses(words: Iterable[tuple[float, float, str]], gap_s: float = TURN_GAP_S) -> list[tuple[float, str]]:
-    """Group (start_s, end_s, word) into (start_s, text) turns, breaking at silences >= gap_s."""
+def split_on_pauses(words: Iterable[tuple[float, float, str]], gap_s: float = TURN_GAP_S, *, max_turn_s: float | None = None) -> list[tuple[float, str]]:
+    """Group words into turns, optionally bounding continuous speech for timestamped evidence."""
     turns: list[tuple[float, list[str]]] = []
     last_end = None
     for start, end, word in words:
-        if last_end is None or start - last_end >= gap_s:
+        if (last_end is None or start - last_end >= gap_s
+                or (max_turn_s is not None and start - turns[-1][0] >= max_turn_s)):
             turns.append((start, []))
         turns[-1][1].append(word)
         last_end = end

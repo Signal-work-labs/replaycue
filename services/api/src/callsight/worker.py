@@ -134,7 +134,7 @@ def name_speakers(transcript: Transcript, names: dict[str, str] | None, rep: str
     if not names or not getattr(transcript, "stereo", False):
         return transcript, rep if rep in transcript.speakers else None
     segments = [replace(s, speaker=names.get(s.speaker, s.speaker)) for s in transcript.segments]
-    renamed = Transcript(transcript.call_id, segments, stereo=True)
+    renamed = replace(transcript, segments=segments)
     return renamed, rep if rep in renamed.speakers else None
 
 

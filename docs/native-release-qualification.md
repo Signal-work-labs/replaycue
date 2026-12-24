@@ -20,7 +20,7 @@ and has an internal application network. The test launcher ignores .env and
 inherited application credentials. It verifies immutable local app/native
 IDs and runtime restrictions before starting any service. It uses pinned
 public audio, creates a disposable workspace/API key, exercises actual HTTP
-upload, PostgreSQL queue, MinIO, ASR, report persistence and byte-range playback.
+upload, PostgreSQL queue, MinIO, ASR, report persistence and byte-range playback. The multilingual-small public phone diagnostic produced 470 words across 169.169 seconds, but the legacy turn grouping collapsed continuous speech into one turn. The native adapter now bounds turns to 20 seconds and stores actual decoded duration, including after reanalysis/speaker rename. The fixture check requires more than 300 words, measured duration, multiple turns and persistence after reanalysis.
 
 ## Current evidence and release blockers
 

@@ -60,7 +60,8 @@ class DirectCT2ASR:
         channels = {"Speaker 1": [], "Speaker 2": []}
         for w in words:
             channels[w["speaker"]].append((w["start"], w["end"], w["word"]))
-        segments = merge_channels((speaker, split_on_pauses(parts)) for speaker, parts in channels.items())
+        segments = merge_channels((speaker, split_on_pauses(parts, max_turn_s=20.0)) for speaker, parts in channels.items())
         if not segments:
             raise ValueError("no speech found in the recording")
-        return Transcript(call_id=call_id, segments=segments, stereo=stereo)
+        return Transcript(call_id=call_id, segments=segments, stereo=stereo,
+                          media_duration_s=float(result["duration_seconds"]))

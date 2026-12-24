@@ -79,9 +79,25 @@ class ProviderTests(unittest.TestCase):
                 self.assertFalse(errors)
                 self.assertEqual(actual.call_id,"fictional-call")
                 self.assertTrue(actual.stereo)
+                self.assertEqual(actual.duration_s, 10)
                 self.assertEqual(actual.segments,[Segment(0,1.0,"Speaker 1","Hello"),
                                                   Segment(1,2.0,"Speaker 2","Thanks"),
                                                   Segment(2,4.0,"Speaker 1","Again")])
+
+    def test_continuous_speech_has_bounded_turns_without_losing_words(self):
+        from callsight.providers.whisper_asr import split_on_pauses
+        from callsight.models import Transcript
+        from callsight.worker import name_speakers
+        words = [(float(i), float(i+1), f" w{i}") for i in range(170)]
+        legacy = split_on_pauses(words)
+        self.assertEqual(len(legacy), 1)
+        bounded = split_on_pauses(words, max_turn_s=20)
+        self.assertEqual([s for s, _ in bounded], list(range(0, 170, 20)))
+        self.assertEqual(" ".join(t for _, t in bounded), legacy[0][1])
+        transcript = Transcript("test", [Segment(0,1,"Speaker 1","hello")], True, 170)
+        renamed, rep = name_speakers(transcript, {"Speaker 1":"Anonymized"}, "Anonymized")
+        self.assertEqual(renamed.duration_s, 170)
+        self.assertEqual(rep,"Anonymized")
 
     def test_connection_failure_does_not_fall_back(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:

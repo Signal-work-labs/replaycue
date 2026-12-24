@@ -120,6 +120,6 @@ YAML
   rollback_compose cp "$root/scripts/native_release_smoke.py" api:/tmp/native-release-smoke.py
   rollback_compose cp "$work/state.json" api:/tmp/native-qualification-state.json
   rollback_compose exec -T api python /tmp/native-release-smoke.py --verify-existing
-  rollback_compose exec -T api python /tmp/native-release-smoke.py
+  rollback_compose exec -T api python /tmp/native-release-smoke.py --legacy
   echo "Disposable rollback rehearse: prior worker completed a new upload and existing data survived"
 fi

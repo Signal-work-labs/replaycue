@@ -791,7 +791,7 @@ def complete_job(
 def load_transcript(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> tuple[Transcript, dict[str, Any]] | None:
     """The stored transcript of a call in this org, plus its row (status, external_id, rep_speaker)."""
     call = conn.execute(
-        "SELECT id, external_id, status, rep_speaker FROM calls WHERE id = %s AND org_id = %s", (call_id, org_id)
+        "SELECT id, external_id, status, rep_speaker, duration_s FROM calls WHERE id = %s AND org_id = %s", (call_id, org_id)
     ).fetchone()
     if call is None:
         return None
@@ -799,7 +799,7 @@ def load_transcript(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> tu
         "SELECT idx, start_s, speaker, text FROM segments WHERE call_id = %s ORDER BY idx", (call_id,)
     ).fetchall()
     segments = [Segment(r["idx"], r["start_s"], r["speaker"], r["text"]) for r in rows]
-    return Transcript(call["external_id"] or str(call_id), segments), call
+    return Transcript(call["external_id"] or str(call_id), segments, media_duration_s=call["duration_s"]), call
 
 
 def replace_analysis(

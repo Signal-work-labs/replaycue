@@ -25,6 +25,7 @@ with httpx.Client(base_url=origin, timeout=30) as client:
     assert client.get("/v1/calls").status_code == 401
     state = Path("/tmp/native-qualification-state.json")
     verify_previous = len(sys.argv) == 2 and sys.argv[1] == "--verify-existing"
+    legacy_rehearsal = len(sys.argv) == 2 and sys.argv[1] == "--legacy"
     previous = json.loads(state.read_text()) if verify_previous else None
     name = previous["org"] if previous else "qualification-" + uuid.uuid4().hex
     with store.connect(settings.database_url) as conn:
@@ -54,11 +55,20 @@ with httpx.Client(base_url=origin, timeout=30) as client:
     # Validate the real object remains downloadable through the app.
     response = client.get(f"/v1/calls/{call_id}/recording", headers={"Range": "bytes=0-15"})
     assert response.status_code == 206 and response.content == fixture.read_bytes()[:16]
-    assert len(detail["segments"]) > 5 and detail["duration_s"] > 100
+    word_count = sum(len(turn["text"].split()) for turn in detail["segments"])
+    assert word_count > 300
+    if not legacy_rehearsal:
+        # Native includes the actual decoded duration, not last-turn approximation.
+        assert len(detail["segments"]) > 5 and abs(detail["duration_s"] - 169.169) < .01
+    if not verify_previous and not legacy_rehearsal:
+        response = client.post(f"/v1/calls/{call_id}/reanalyze")
+        response.raise_for_status()
+        refreshed = response.json()
+        assert refreshed["duration_s"] == detail["duration_s"] and refreshed["segments"] == detail["segments"]
     if previous:
-        assert detail["segments"] == previous["segments"]
+        assert detail["segments"] == previous["segments"] and detail["duration_s"] == previous["duration_s"]
         print("Rollback API read the identical stored transcript and audio bytes")
     else:
-        state.write_text(json.dumps({"org": name, "call_id": call_id, "segments": detail["segments"]}))
+        state.write_text(json.dumps({"org": name, "call_id": call_id, "segments": detail["segments"], "duration_s": detail["duration_s"]}))
         print("Real HTTP upload, MinIO, Postgres queue, ASR, report and ranged playback passed:",
-              round(detail["duration_s"], 1), "seconds,", len(detail["segments"]), "turns")
+              round(detail["duration_s"], 1), "seconds,", len(detail["segments"]), "turns,", word_count, "words")
