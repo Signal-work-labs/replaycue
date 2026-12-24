@@ -33,28 +33,19 @@ jobs:
         run: |
           set -euo pipefail
           assets="$RUNNER_TEMP/ct2-assets"
-          mkdir -p "$assets/model" "$RUNNER_TEMP/vad-wheel"
+          mkdir -p "$assets/model"
           for f in config.json model.bin tokenizer.json vocabulary.txt; do
             curl -fLSs --retry 3 --max-time 180 "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/$f" -o "$assets/model/$f"
           done
           curl -fLSs --retry 3 https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/tests/jfk.flac -o "$assets/jfk.flac"
           echo "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715  $assets/jfk.flac" | sha256sum -c -
-          # Download the already locked wheel only to extract its VAD data.
-          # Never install faster-whisper or PyAV into this candidate.
-          python3 -m pip download --no-deps --require-hashes --only-binary=:all: -r experiments/direct-ct2-asr/requirements-vad-source.txt -d "$RUNNER_TEMP/vad-wheel"
-          python3 - <<'PY'
-          from pathlib import Path
-          import os, zipfile, hashlib
-          temp = Path(os.environ["RUNNER_TEMP"])
-          wheels = list((temp/"vad-wheel").glob("*.whl"))
-          assert len(wheels)==1
-          with zipfile.ZipFile(wheels[0]) as wheel:
-              name = "faster_whisper/assets/silero_vad_v6.onnx"
-              assert wheel.getinfo(name).file_size < 5*1024*1024
-              data = wheel.read(name)
-              assert hashlib.sha256(data).hexdigest()=="4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
-              (temp/"ct2-assets/vad.onnx").write_bytes(data)
-          PY
+          # Official MIT-licensed Silero release artifact; never install the wrapper.
+          curl -fLSs --retry 3 --max-time 120 https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad_16k_op15.onnx -o "$assets/vad.onnx"
+          echo "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b  $assets/vad.onnx" | sha256sum -c -
+          # Public CC BY-SA 3.0 speech by Pete Trabucco. The actual
+          # offline candidate decodes and resamples the pinned Ogg itself.
+          curl -fLSs --retry 3 --max-time 120 'https://upload.wikimedia.org/wikipedia/commons/1/1f/%22DayBreak%22_with_Jay_Young_on_the_USA_Radio_Network.ogg' -o "$assets/phone.ogg"
+          echo "4aa8dbc00718617339a95f41727d74ae44db1df1e89ca781ecb23636de25224d  $assets/phone.ogg" | sha256sum -c -
           chmod -R a+rX "$assets"
       - name: Build isolated ARM64 candidate
         run: |
@@ -76,7 +67,7 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g --cpus 2 --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
             --mount "type=bind,src=$RUNNER_TEMP/ct2-assets,dst=/fixtures,readonly" \
             -e REPLAYCUE_MODEL=/fixtures/model -e REPLAYCUE_VAD=/fixtures/vad.onnx \
-            -e REPLAYCUE_SPEECH_FIXTURE=/fixtures/jfk.flac -e REPLAYCUE_DECODER=/usr/local/bin/replaycue-audio-decode replaycue-ct2-experiment
+            -e REPLAYCUE_PHONE_FIXTURE=/fixtures/phone.ogg -e REPLAYCUE_SPEECH_FIXTURE=/fixtures/jfk.flac -e REPLAYCUE_DECODER=/usr/local/bin/replaycue-audio-decode replaycue-ct2-experiment
       - name: Scan exact candidate image without exceptions
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"

@@ -12,13 +12,14 @@ NATIVE = {
     "ONNX Runtime 1.32.0": "fab30a46491a40f5e4c968b80e8a59acbbb91b53",
     "tokenizers 0.23.3": "301277072263fb3830eb66eec7e47adadf76f1dc",
     "NumPy 2.5.5": "afcbc6d21a88a7b59c5bfe115198e24ed51b3dae",
+    "Silero VAD 6.3 upstream": "63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01",
     "libopus 1.6.1 upstream": "22244de5a79bd1d6d623c32e72bf1954b56235be",
 }
 
 
 def main():
     names, queries = [], []
-    for file in ("requirements.txt", "requirements-vad-source.txt"):
+    for file in ("requirements.txt",):
         for name, version in re.findall(r"(?m)^([\w-]+)==([^\s]+)", (ROOT/file).read_text()):
             names.append(f"{name} {version}")
             queries.append({"package": {"ecosystem": "PyPI", "name": name}, "version": version})

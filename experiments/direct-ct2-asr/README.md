@@ -43,9 +43,11 @@ PCM channels → band-limited resampling → Silero VAD (timeline preserved
 rather than concatenating away silence) → NumPy Whisper log-Mel features →
 CTranslate2 4.9.4 CPU INT8 generation and native token alignment.
 The independent 21-package lock is extracted from the existing hashed
-ReplayCue ASR lock. Only the model data file is extracted from the
-existing hash-locked faster-whisper 1.2.1 wheel; that wheel is never
-installed in the experimental inference image.
+ReplayCue ASR lock. Voice activity uses the official MIT-licensed
+[Silero VAD v6.3 16 kHz ONNX artifact](https://github.com/snakers4/silero-vad/blob/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad_16k_op15.onnx)
+(Silero Team), pinned by exact commit and SHA256. It uses sequential
+512-sample windows with recurrent state and 64-sample context, reset per
+recording/channel. No faster-whisper wheel or Torch is used.
 
 Model: [Systran/faster-whisper-tiny.en immutable revision](https://huggingface.co/Systran/faster-whisper-tiny.en/tree/0d3d19a32d3338f10357c0889762bd8d64bbdeba).
 All four files' SHA256 values are verified before model loading by
@@ -69,11 +71,14 @@ every advisory, malformed response or network error.
 Local validation passed, but ARM64 container CI and image scan must finish
 before this is even considered a secure candidate. Important gaps:
 
-- The POC only supports tiny English, recordings of at most 60 seconds,
-  and speech intervals at most 28 seconds. Longer continuous speech fails
-  closed rather than losing content. The existing default is multilingual
-  small. Long-form chunking, multilingual model parity and real-world
-  representative evaluation are mandatory before replacing it.
+- The POC only supports tiny English and its file entry point still
+  limits recordings to 60 seconds. At the inference layer, long speech
+  now uses bounded (at most 28 seconds) overlapping chunks. Neighboring
+  hypotheses must agree on two nearby words and permit a non-overlapping
+  timestamp splice; ambiguous joins fail closed. This has not established
+  long-call word accuracy or general seam reliability. The existing
+  default is multilingual small. File-duration/resource validation,
+  multilingual model parity and representative evaluation are mandatory.
 - The prototype emits word timestamps rather than the full production
   transcript/coaching workflow. Test full evidence timing, word splitting,
   overlap, long-form seeking, provider recovery and optional mono
@@ -87,3 +92,31 @@ before this is even considered a secure candidate. Important gaps:
 The prototype demonstrates that replacing the PyAV-dependent wrapper
 is feasible without switching Whisper architecture. It is a credible
 next integration path, not a production-ready implementation.
+
+
+## Added voice activity and seam regressions (2026-12-24)
+
+The previous detector retained only 0.982 seconds of a 110-second
+phone-quality speech interval in a prior whole-recording VAD diagnostic.
+With v6.3, the current regression resets state and runs on the extracted
+110-second interval; on Linux x86_64 it retained 109.342 seconds and
+produced 331 monotonically timed words after reconciliation. Silence
+and state reset passed. This is not a word-error-rate evaluation.
+
+Fixture: Pete Trabucco, [“DayBreak” with Jay Young on the USA Radio
+Network](https://commons.wikimedia.org/wiki/File:%22DayBreak%22_with_Jay_Young_on_the_USA_Radio_Network.ogg),
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+The hash-checked original Ogg (SHA256
+`4aa8dbc00718617339a95f41727d74ae44db1df1e89ca781ecb23636de25224d`)
+is decoded by the locked Symphonia decoder inside the isolated test,
+then trimmed to the 27–137 second interval and resampled to mono 16 kHz
+PCM using the candidate's own resampler. Neither the original nor
+derivative is committed; the derivative follows the same license.
+No FFmpeg is required for this regression. The CI tests measure coverage, reset,
+silence, chunk coverage, seam reconciliation, and monotonic word
+timestamps. They do not certify an accurate transcript, multilingual
+support, speaker labels, or production readiness.
+
+The strict native and container security gates remain unchanged. The
+last ARM64 runtime scan had 65 distinct medium OS advisories, no high or
+critical advisories; this change does not resolve those advisories.

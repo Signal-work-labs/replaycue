@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 from hashlib import file_digest
 import json
 from pathlib import Path
@@ -16,13 +17,17 @@ from tokenizers import Tokenizer
 
 RATE = 16000
 MAX_CLIP = RATE * 28
+VAD_WINDOW = 512
+VAD_CONTEXT = 64
+CHUNK_CONTEXT = RATE * 2
+MAX_CORE = MAX_CLIP - 2 * CHUNK_CONTEXT
 HASHES = {
     "config.json": "14b1b421a90349bc551b881461426b561a874049cb9e4c4864f2ca384f6a7cc5",
     "model.bin": "1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a",
     "tokenizer.json": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
     "vocabulary.txt": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf",
 }
-VAD_HASH = "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+VAD_HASH = "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b"
 
 
 def verify(path: Path, expected: str, max_bytes: int):
@@ -100,9 +105,73 @@ def speech_spans(probabilities: np.ndarray, length: int) -> list[tuple[int, int]
             merged[-1] = (merged[-1][0], max(merged[-1][1], right))
         elif right > left:
             merged.append((left, right))
-    if any(b - a > MAX_CLIP for a, b in merged):
-        raise ValueError("continuous speech exceeds 28 seconds; long-form segmentation not implemented")
     return merged
+
+
+def plan_chunks(spans, probabilities):
+    """Cover every retained sample with disjoint cores and bounded context.
+
+    Prefer a low-activity window among the last two seconds before a
+    forced cut. Adjacent clips share context for word-alignment reconciliation.
+    """
+    for left, right in spans:
+        if right - left <= MAX_CLIP:
+            yield left, right, left, right
+            continue
+        cursor = left
+        while right - cursor > MAX_CORE:
+            limit = min(cursor + MAX_CORE, right - RATE * 6)
+            lo = (max(cursor + VAD_WINDOW, limit - CHUNK_CONTEXT) + VAD_WINDOW - 1) // VAD_WINDOW
+            hi = limit // VAD_WINDOW
+            if hi > lo:
+                cut = (lo + int(np.argmin(probabilities[lo:hi+1]))) * VAD_WINDOW
+            else:
+                cut = limit
+            yield max(left, cursor - CHUNK_CONTEXT), min(right, cut + CHUNK_CONTEXT), cursor, cut
+            cursor = cut
+        if cursor < right:
+            yield max(left, cursor - CHUNK_CONTEXT), right, cursor, right
+
+
+def join_chunk_words(words, clip_words, seam, previous_end, start):
+    """Join overlapping hypotheses only at a corroborated two-word anchor.
+
+    Prefer the anchor nearest the planned seam, but keep original timestamps.
+    Without a matching, non-overlapping splice, reject rather than guess.
+    """
+    if not words or start >= previous_end:
+        if words and clip_words and clip_words[0][0] < words[-1][1] - .002:
+            raise ValueError("invalid non-overlapping chunk timings")
+        words.extend(clip_words)
+        return
+    def normalized(w):
+        return re.sub(r"[^\w']+", "", w[2].casefold())
+
+    candidates = []
+    # Only the overlap plus a small tolerance is eligible, not repeated
+    # phrases somewhere else in the recording.
+    for i in range(max(1, len(words)-100), len(words)):
+        a, b, _ = words[i]
+        if words[i-1][0] < start/RATE:
+            continue
+        if b > previous_end/RATE:
+            continue
+        for j in range(1, len(clip_words)):
+            x, y, _ = clip_words[j]
+            if y > previous_end/RATE:
+                break
+            if any(not normalized(words[k]) or normalized(words[k]) != normalized(clip_words[l])
+                   or abs(words[k][0] - clip_words[l][0]) > .5
+                   or abs(words[k][1] - clip_words[l][1]) > .5
+                   for k, l in ((i-1,j-1),(i,j))):
+                continue
+            if j+1 >= len(clip_words) or clip_words[j+1][0] < b - .002:
+                continue
+            candidates.append((abs(b-seam/RATE), i, j))
+    if not candidates:
+        raise ValueError("ambiguous word alignment across chunk boundary")
+    _, i, j = min(candidates)
+    words[i+1:] = clip_words[j+1:]
 
 
 class Engine:
@@ -125,28 +194,41 @@ class Engine:
         options.enable_cpu_mem_arena = False
         self.vad = ort.InferenceSession(str(vad), sess_options=options, providers=["CPUExecutionProvider"])
 
+    def probabilities(self, audio: np.ndarray) -> np.ndarray:
+        # Official Silero VAD v6.3 16k ONNX. Sequential windows share the
+        # recurrent state and context only within this recording/channel.
+        if audio.ndim != 1 or not len(audio) or not np.isfinite(audio).all():
+            raise ValueError("invalid VAD input")
+        padded = np.pad(audio, (0, (-len(audio)) % VAD_WINDOW)).astype(np.float32, copy=False)
+        state = np.zeros((2, 1, 128), np.float32)
+        context = np.zeros(VAD_CONTEXT, np.float32)
+        rate = np.array(RATE, dtype=np.int64)
+        probs = np.empty(len(padded) // VAD_WINDOW, np.float32)
+        for i, offset in enumerate(range(0, len(padded), VAD_WINDOW)):
+            window = padded[offset:offset + VAD_WINDOW]
+            value, state = self.vad.run(None, {
+                "input": np.concatenate((context, window))[None, :],
+                "state": state, "sr": rate,
+            })
+            if (value.shape != (1, 1) or not np.isfinite(value).all()
+                    or not 0 <= value[0, 0] <= 1 or state.shape != (2, 1, 128)
+                    or state.dtype != np.float32 or not np.isfinite(state).all()):
+                raise ValueError("invalid VAD output")
+            probs[i] = value[0, 0]
+            context = window[-VAD_CONTEXT:]
+        return probs
+
     def spans(self, audio):
-        # Silero v6 model from the existing hash-locked faster-whisper artifact;
-        # uses 512 samples + 64 context per step and recurrent h/c outputs.
-        padded = np.pad(audio, (0, (-len(audio)) % 512)).reshape(-1, 512)
-        previous = np.zeros((len(padded), 64), dtype=np.float32)
-        previous[1:] = padded[:-1, -64:]
-        batch = np.concatenate((previous, padded), axis=1)
-        h = np.zeros((1, 1, 128), np.float32)
-        c = np.zeros_like(h)
-        parts = []
-        for i in range(0, len(batch), 10000):
-            probs, h, c = self.vad.run(None, {"input": batch[i:i+10000], "h": h, "c": c})
-            parts.append(probs.reshape(-1))
-        probs = np.concatenate(parts)
-        if len(probs) != len(batch) or not np.isfinite(probs).all() or np.any((probs < 0) | (probs > 1)):
-            raise ValueError("invalid VAD output")
-        return speech_spans(probs, len(audio))
+        return speech_spans(self.probabilities(audio), len(audio))
 
     def words(self, audio):
+        probs = self.probabilities(audio)
         words = []
-        for start, end in self.spans(audio):
+        previous_end = 0
+        for start, end, core_start, core_end in plan_chunks(
+                speech_spans(probs, len(audio)), probs):
             clip = audio[start:end]
+            clip_words = []
             mel = ct2.StorageView.from_array(features(clip)[None, ...])
             enc = self.model.encode(mel)
             generated = self.model.generate(enc, [[self.sot, self.no_ts]], beam_size=5, return_no_speech_prob=True)[0]
@@ -181,9 +263,11 @@ class Engine:
                 raise ValueError("token decoding disagrees")
             for i, j, word in groups:
                 a, b = start/RATE + jumps[i], start/RATE + jumps[j]
-                if not start/RATE <= a < end/RATE or not a <= b <= end/RATE + .04 or (words and a < words[-1][1] - .002):
+                if not start/RATE <= a < end/RATE or not a <= b <= end/RATE + .04 or (clip_words and a < clip_words[-1][1] - .002):
                     raise ValueError("invalid alignment bounds")
-                words.append((round(a, 3), round(min(b, end/RATE), 3), word))
+                clip_words.append((round(a, 3), round(min(b, end/RATE), 3), word))
+            join_chunk_words(words, clip_words, core_start, previous_end, start)
+            previous_end = end
         return words
 
 

@@ -1,8 +1,12 @@
 import os
 from pathlib import Path
 import unittest
+import wave
+import json
+import subprocess
+import tempfile
 import numpy as np
-from direct import features, resample, speech_spans, choose_channels, Engine, transcribe
+from direct import features, resample, speech_spans, choose_channels, Engine, transcribe, plan_chunks, join_chunk_words, verify, RATE, MAX_CLIP
 
 class DSP(unittest.TestCase):
     def test_features_shape_and_finite(self):
@@ -26,9 +30,36 @@ class DSP(unittest.TestCase):
         self.assertLess(a/16000, 6.1)
         self.assertGreater(b, a)
 
-    def test_continuous_speech_fails_closed(self):
-        with self.assertRaises(ValueError):
-            speech_spans(np.ones(1000), 512000)
+    def test_continuous_speech_has_no_gap_and_bounded_clips(self):
+        length = 110 * RATE
+        probabilities = np.ones((length + 511)//512)
+        spans = speech_spans(probabilities, length)
+        self.assertEqual(spans, [(0, length)])
+        chunks = list(plan_chunks(spans, probabilities))
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual(chunks[0][2], 0)
+        self.assertEqual(chunks[-1][3], length)
+        for a,b,c,d in chunks:
+            self.assertTrue(0 <= a <= c < d <= b <= length)
+            self.assertLessEqual(b-a, MAX_CLIP)
+        for first, second in zip(chunks, chunks[1:]):
+            self.assertEqual(first[3], second[2])
+            self.assertGreater(first[1], second[0])
+
+    def test_seam_joins_matching_hypotheses_without_duplicate_words(self):
+        words = [(22.0,22.3," prior"), (22.3,22.6," same"),
+                 (22.6,23.0," phrase."), (23.0,23.8," uncertain")]
+        clip = [(22.31,22.61," Same"), (22.61,23.02," phrase"),
+                (23.02,23.8," next"), (23.8,24.2," word")]
+        join_chunk_words(words, clip, 23*RATE,25*RATE,21*RATE)
+        self.assertEqual([w[2].strip() for w in words], ["prior","same","phrase.","next","word"])
+        self.assertTrue(all(x[1] <= y[0] for x,y in zip(words, words[1:])))
+
+    def test_ambiguous_seam_rejected(self):
+        words = [(22.,22.5," first"),(22.5,23.," version")]
+        with self.assertRaisesRegex(ValueError,"ambiguous"):
+            join_chunk_words(words, [(22.,22.5," second"),(22.5,23.," guess"),
+                              (23.,24.," result")],23*RATE,25*RATE,21*RATE)
 
     def test_duplicate_tracks_require_explicit_mix(self):
         a = np.linspace(-1, 1, 16000).astype(np.float32)
@@ -57,3 +88,49 @@ class ActualInference(unittest.TestCase):
         self.assertTrue(all(0 <= w["start"] <= w["end"] <= 11.1 for w in words))
         # A full silent input must not produce an invented transcript.
         self.assertEqual(engine.words(np.zeros(16000,np.float32)), [])
+
+
+@unittest.skipUnless(os.environ.get("REPLAYCUE_PHONE_FIXTURE"), "verified phone speech fixture required")
+class PhoneSpeechRegression(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = Engine(Path(os.environ["REPLAYCUE_MODEL"]), Path(os.environ["REPLAYCUE_VAD"]))
+        source = Path(os.environ["REPLAYCUE_PHONE_FIXTURE"])
+        verify(source, "4aa8dbc00718617339a95f41727d74ae44db1df1e89ca781ecb23636de25224d", 16*1024*1024)
+        with tempfile.TemporaryDirectory(prefix="phone-regression-") as temp:
+            result = subprocess.run(
+                [os.environ["REPLAYCUE_DECODER"], str(source), temp],
+                check=True, timeout=180, capture_output=True,
+                env={"PATH":"/usr/bin:/bin","HOME":temp,"TMPDIR":temp},
+            )
+            meta = json.loads(result.stdout)
+            with wave.open(str(Path(temp)/"channel-1.wav"), "rb") as w:
+                rate = w.getframerate()
+                if (w.getnchannels(), w.getsampwidth(), rate, w.getnframes()) != (
+                        1, 2, meta["sample_rate"], meta["frames"]) or meta["channels"] != 1:
+                    raise ValueError("incorrect regression fixture")
+                if not 8000 <= rate <= 96000 or w.getnframes() < 137*rate:
+                    raise ValueError("incorrect regression fixture duration")
+                w.setpos(27*rate)
+                pcm = np.frombuffer(w.readframes(110*rate), "<i2").astype(np.float32)/32768
+            cls.audio = resample(pcm, rate)
+        if len(cls.audio) != 110 * RATE:
+            raise ValueError("incorrect regression fixture duration")
+
+    def test_phone_speech_coverage_and_state_reset(self):
+        spans = self.engine.spans(self.audio)
+        self.assertGreaterEqual(sum(b-a for a,b in spans)/RATE, 105)
+        self.assertEqual(self.engine.spans(np.zeros(10*RATE,np.float32)), [])
+        self.assertEqual(self.engine.spans(self.audio), spans)
+
+    def test_long_speech_alignment_and_seams(self):
+        words = self.engine.words(self.audio)
+        self.assertGreater(len(words), 150)
+        self.assertLess(words[0][0], 3)
+        self.assertGreater(words[-1][1], 105)
+        self.assertTrue(all(0 <= a <= b <= 110 for a,b,_ in words))
+        self.assertTrue(all(x[1] <= y[0] + .002 for x,y in zip(words, words[1:])))
+        # Every 24-second interval must contain words; a passing alignment
+        # does not assert word-level ground truth or diarization accuracy.
+        for offset in range(0, 96, 24):
+            self.assertTrue(any(offset <= a < offset+24 for a,_,_ in words))
