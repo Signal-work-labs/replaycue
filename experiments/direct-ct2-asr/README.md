@@ -345,14 +345,22 @@ turn splitting. The legacy turn/segment representation and evidence
 analysis path remain intact. Do not call this a general diarization
 solution or silently switch production to the English-only model.
 
-For the isolated ARM64 smoke, build the experiment Wolfi image with the
-locked decoder, wire module and sidecar; separately build the app-only
-image from repo root. Use the same pinned public fixture and model
-directory as the existing experimental CI. Run:
+The Python socket service described above is historical and no longer
+packaged or supported as a candidate. Build the reference using the locked
+decoder and model dependencies, then build the native sidecar and app-only
+image. For the replacement offline smoke, use the same pinned public fixtures:
 
 ```sh
-bash scripts/test-isolated-asr.sh replaycue-ct2-experiment replaycue-app-only-experiment "$ASSETS"
+bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-reference
+bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$ASSETS" replaycue-ct2-reference
 ```
+
+The Python reference cannot serve requests and is only used to produce
+comparison fixtures and supply hash-verified binaries. It still has the
+known system SQLite dependency. The native worker contains no SQLite;
+the separate API/queue worker persists data in Postgres. The offline
+candidate check exercises the actual service and scans the exact native
+image with the unchanged medium+ gate.
 
 The script creates only disposable test volumes/containers, prepares
 the pinned 110-second phone fixture without FFmpeg, tests invalid,
@@ -363,10 +371,10 @@ but the test does not exercise a live DB, object store, customer
 recording or deployed release. Optional local synthetic format fixtures
 can be mounted via `REPLAYCUE_SYNTHETIC_FIXTURES`.
 
-New candidate scans retain the prior high/critical application gate and
-medium+ inference gate. The legacy image still has its inherited high
-FFmpeg findings and the inference image retains unresolved SQLite advisories
-until the vendor package is fixed. This work is preparatory: production
+Historical Python candidate scans retained the high/critical application gate
+and medium+ inference gate. The legacy image still has inherited high
+FFmpeg findings. The old Python image retained unresolved SQLite advisories;
+it is now a reference/donor only, not the inference service. This work is preparatory: production
 compose/release preflight, immutable paired rollout, rollback,
 speaker/long-call accuracy, multilingual parity, explicit limits in the
 public upload UX, and end-to-end queue recovery must be verified before

@@ -69,8 +69,18 @@ and the runtime network-disabled, nonroot, with the dedicated private socket
 directory. Do not publish or promote this runtime as a production replacement
 until model and workflow parity with the current provider is verified.
 The dedicated **Native ASR candidate (not a release)** CI workflow tests the
-native profile separately; the old Python/FFmpeg security jobs intentionally
-remain enabled and will fail until their actual release images are replaced.
+native profile separately. The original **arm64-offline-inference** check now
+runs the same native replacement service against the app and real Postgres
+queue; it retains its strict medium+ scan for the exact runnable inference
+image, as well as the app's high+ scan. The pinned Python image is used solely
+as a disposable reference for comparison and as a donor of hash-verified
+vendor binaries. Its unpatched SQLite dependency is a known build/reference
+environment risk; it is never the candidate service or shipped in the native
+image. No SQLite data migration is necessary: all application persistence
+already uses Postgres (including job claims, reports and transcript records).
+The inference service is deliberately stateless and network-disabled.
+The legacy production FFmpeg image and its existing security gate remain
+unchanged and blocked until production provider parity is established.
 
 ### Local qualification evidence (2026-12-24)
 

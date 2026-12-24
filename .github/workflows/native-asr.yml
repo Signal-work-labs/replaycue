@@ -48,15 +48,15 @@ jobs:
           curl -fLSs --retry 3 --max-time 120 'https://upload.wikimedia.org/wikipedia/commons/1/1f/%22DayBreak%22_with_Jay_Young_on_the_USA_Radio_Network.ogg' -o "$assets/phone.ogg"
           echo "4aa8dbc00718617339a95f41727d74ae44db1df1e89ca781ecb23636de25224d  $assets/phone.ogg" | sha256sum -c -
           chmod -R a+rX "$assets"
-      - name: Build isolated ARM64 candidate
+      - name: Build isolated ARM64 reference (test and vendor binary donor only)
         run: |
           set -euo pipefail
           ctx="$RUNNER_TEMP/ct2-image"
           mkdir -p "$ctx"
-          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py,stress_long.py,sidecar.py} "$ctx/"
-          cp services/api/requirements-build.txt services/api/src/callsight/asr_wire.py "$ctx/"
+          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py,stress_long.py} "$ctx/"
+          cp services/api/requirements-build.txt "$ctx/"
           cp experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$ctx/decoder"
-          docker build --platform linux/arm64 -f "$ctx/Dockerfile.wolfi" --tag replaycue-ct2-experiment "$ctx"
+          docker build --platform linux/arm64 -f "$ctx/Dockerfile.wolfi" --tag replaycue-ct2-reference "$ctx"
       - name: Materialize existing benchmark fixture for native protocol test
         run: |
           set -euo pipefail
@@ -69,11 +69,11 @@ jobs:
                   w.writeframesraw(second)
           PYCODE
       - name: Build and verify native runtime (no Python, SQLite or FFmpeg)
-        run: bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-experiment
+        run: bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-reference
       - name: Build separate app-only candidate
         run: docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -f services/api/Dockerfile.app-only -t replaycue-app-only-experiment .
       - name: Native queue worker, wire framing, parity and 600s limit
-        run: bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" replaycue-ct2-experiment
+        run: bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" replaycue-ct2-reference
       - name: Extended native V2 long recording qualification
         run: bash scripts/test-native-long.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" --full-limit
       - name: Verify exact release candidate image identities and migrations

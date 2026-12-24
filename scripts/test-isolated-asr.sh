@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Disposable local/CI two-container test; never call the live compose stack.
 set -euo pipefail
-test "$#" -eq 3 || test "$#" -eq 4
+test "$#" -eq 4
 asr_image="$1"
 app_image="$2"
 assets="$(cd "$3" && pwd)"
-reference_image="${4:-$asr_image}"
-native=false
-prep_memory=512m
-if [ "$#" -eq 4 ]; then native=true; prep_memory=1g; fi
+reference_image="$4"
+# The Python reference may prepare synthetic fixtures but is not the worker.
+# The actual offline runtime is always the SQLite-free native sidecar.
+prep_memory=1g
+native=true
 root="$(cd "$(dirname "$0")/.." && pwd)"
 name="replaycue-asr-smoke-$$-$RANDOM"
 socket_volume="$name-socket"
@@ -75,11 +76,7 @@ if __import__("os").environ.get("REPLAYCUE_NATIVE_REFERENCE") == "true":
     # All four bytes of each frame are zero; take one of every three frames.
     target.writeframes(pcm[:16000*4])
 '
-if "$native"; then
-  asr_cmd=(/usr/local/bin/native-asr --socket /socket/asr.sock /fixtures/model /fixtures/vad.onnx)
-else
-  asr_cmd=(python -u sidecar.py --socket /socket/asr.sock --decoder /usr/local/bin/replaycue-audio-decode --model /fixtures/model --vad /fixtures/vad.onnx)
-fi
+asr_cmd=(/usr/local/bin/native-asr --socket /socket/asr.sock /fixtures/model /fixtures/vad.onnx)
 docker run -d --name "$name" --network none --read-only --cap-drop ALL \
   --security-opt no-new-privileges --memory 1g --cpus 2 --pids-limit 128 \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=256m \
