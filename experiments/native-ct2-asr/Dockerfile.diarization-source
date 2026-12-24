@@ -3,8 +3,6 @@ ARG NATIVE
 FROM ${NATIVE} AS native
 FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48 AS build
 RUN apk add --no-cache build-base=1-r11 cmake=4.5.2-r0 ninja-build=1.13.2-r6
-# Wolfi installs ninja under /usr/lib/ninja-build/bin, which is not on PATH.
-ENV PATH=/usr/lib/ninja-build/bin:$PATH
 # Wolfi installs the pinned Ninja binary under its private tool directory.
 RUN /usr/lib/ninja-build/bin/ninja --version && /usr/bin/gcc --version && /usr/bin/g++ --version
 COPY --from=native /opt/ct2/lib/libonnxruntime.so.1.32.0 /opt/ct2/lib/
@@ -20,6 +18,7 @@ RUN --network=none set -e; \
     SHERPA_ONNXRUNTIME_INCLUDE_DIR=/ort-include SHERPA_ONNXRUNTIME_LIB_DIR=/opt/ct2/lib \
       cmake -S /sherpa-src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_MAKE_PROGRAM=/usr/lib/ninja-build/bin/ninja \
+      -DPYTHON_EXECUTABLE=/bin/false \
       -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ \
       -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=ON \
       -DSHERPA_ONNX_ENABLE_PYTHON=OFF -DSHERPA_ONNX_ENABLE_TESTS=OFF \
