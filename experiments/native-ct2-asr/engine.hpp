@@ -279,6 +279,7 @@ class Tokenizer {
  public:
   size_t eot, sot, no_ts;
   size_t en, hi, transcribe;
+  std::map<std::string, size_t> language_tokens;
   explicit Tokenizer(const std::string& vocab, bool multilingual)
       : eot(multilingual ? 50257 : 50256), sot(eot + 1),
         no_ts(sot + 105), en(sot + 1), hi(sot + 18),
@@ -317,9 +318,36 @@ class Tokenizer {
       auto it = special.find(id);
       require(it == special.end() || it->second == line,
               "unexpected special token");
+      // The model's SHA-256-pinned vocabulary determines token IDs. Do not
+      // extrapolate IDs from language codes or accept arbitrary special tokens.
+      if (multilingual && id > sot && id <= sot + 99) {
+        require(line.size() >= 6 && line.size() <= 7 &&
+                    line.substr(0, 2) == "<|" && line.substr(line.size()-2) == "|>",
+                "invalid language token");
+        auto code = line.substr(2, line.size()-4);
+        require(std::all_of(code.begin(), code.end(), [](char c) { return c >= 'a' && c <= 'z'; })
+                    && language_tokens.emplace(code, id).second,
+                "duplicate or invalid language code");
+      }
     }
+    if (multilingual)
+      require(language_tokens.size() == 99 && language_tokens.at("en") == en &&
+                  language_tokens.at("hi") == hi, "unexpected language vocabulary");
   }
-  std::vector<Group> groups(const std::vector<size_t>& ids) {
+  size_t language_id(const std::string& code) const {
+    auto it = language_tokens.find(code);
+    require(it != language_tokens.end(), "unsupported model language");
+    return it->second;
+  }
+  std::string detected_code(const std::string& token) const {
+    require(token.size() >= 6 && token.size() <= 7 &&
+                token.substr(0, 2) == "<|" && token.substr(token.size()-2) == "|>",
+            "invalid detected language token");
+    auto code = token.substr(2, token.size()-4);
+    language_id(code);
+    return code;
+  }
+  std::vector<Group> groups(const std::vector<size_t>& ids, bool unicode_units = false) {
     std::vector<Group> out;
     std::string pending;
     size_t begin = 0;
@@ -337,7 +365,15 @@ class Tokenizer {
         require(i + 1 - begin <= 16, "ambiguous empty token boundary");
         continue;
       }
-      if (whitespace(cps[0]) || out.empty())
+      // Standalone whitespace is not a timed word. Keep it with the next
+      // decoded text, preserving source bytes and token alignment.
+      if (std::all_of(cps.begin(), cps.end(), whitespace)) {
+        require(i + 1 - begin <= 16, "ambiguous whitespace boundary");
+        continue;
+      }
+      auto cat = utf8proc_category(cps[0]);
+      bool combining = cat == UTF8PROC_CATEGORY_MN || cat == UTF8PROC_CATEGORY_MC || cat == UTF8PROC_CATEGORY_ME;
+      if (whitespace(cps[0]) || out.empty() || (unicode_units && !combining))
         out.push_back({begin, i + 1, pending});
       else {
         out.back().end = i + 1;
@@ -345,6 +381,13 @@ class Tokenizer {
       }
       pending.clear();
       begin = i + 1;
+    }
+    if (!pending.empty()) {
+      auto tail = codepoints(pending);
+      require(!out.empty() && std::all_of(tail.begin(), tail.end(), whitespace), "incomplete token decode");
+      out.back().end = ids.size();
+      out.back().text += pending;
+      pending.clear(); begin = ids.size();
     }
     require(pending.empty() && begin == ids.size(), "incomplete token decode");
     return out;
@@ -434,10 +477,26 @@ class Engine {
               {0}, false, cfg()), language(lang) {
     require(model.is_multilingual() == multilingual && model.n_mels() == 80,
             "unexpected model");
+    if (multilingual && lang != "auto") tokenizer.language_id(lang);
+    else if (!multilingual) require(lang == "en", "English-only model requires en");
   }
   std::vector<Word> words(const Samples& audio) {
     auto probs = vad.probabilities(audio);
-    auto plan = chunks(spans(probs, audio.size()), probs);
+    auto ranges = spans(probs, audio.size());
+    // Short pauses between words should not force separate language decisions.
+    // Merge only nearby speech spans for multilingual inference; keep the
+    // established English-only path and long-silence boundaries unchanged.
+    if (model.is_multilingual()) {
+      std::vector<Span> combined;
+      for (auto [start, end] : ranges) {
+        if (!combined.empty() && start - combined.back().second <= rate * 5 / 4 &&
+            end - combined.back().first <= max_clip)
+          combined.back().second = end;
+        else combined.emplace_back(start, end);
+      }
+      ranges = std::move(combined);
+    }
+    auto plan = chunks(ranges, probs);
     std::vector<Word> out;
     int prev = 0;
     for (auto c : plan) {
@@ -449,19 +508,16 @@ class Engine {
       opts.beam_size = 5;
       opts.return_no_speech_prob = true;
       std::vector<size_t> prompt{tokenizer.sot};
+      std::string detected = language;
       if (model.is_multilingual()) {
-        std::string detected = language;
         if (language == "auto") {
           auto choices = model.detect_language(enc)[0].get();
           require(!choices.empty() && std::isfinite(choices[0].second) &&
                       choices[0].second >= .5,
                   "uncertain detected language");
-          if (choices[0].first == "<|en|>") detected = "en";
-          else if (choices[0].first == "<|hi|>") detected = "hi";
-          else throw Invalid("unsupported detected language");
+          detected = tokenizer.detected_code(choices[0].first);
         }
-        require(detected == "en" || detected == "hi", "unsupported language");
-        prompt.push_back(detected == "en" ? tokenizer.en : tokenizer.hi);
+        prompt.push_back(tokenizer.language_id(detected));
         prompt.push_back(tokenizer.transcribe);
       }
       auto generation_prompt = prompt;
@@ -474,7 +530,11 @@ class Engine {
       require(!tokens.empty() && std::isfinite(generated.no_speech_prob) &&
                   generated.no_speech_prob <= .6,
               "speech and ASR disagree");
-      auto groups = tokenizer.groups(tokens);
+      // Match the established Whisper Unicode-unit policy for scripts that
+      // do not consistently use spaces. This is not linguistic segmentation.
+      bool unicode_units = detected == "zh" || detected == "ja" || detected == "th" ||
+          detected == "lo" || detected == "my" || detected == "yue";
+      auto groups = tokenizer.groups(tokens, unicode_units);
       auto result =
           model
               .align(enc, prompt, {tokens},

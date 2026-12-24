@@ -574,7 +574,8 @@ int main(int argc, char** argv) {
     umask(0077);
     std::string kind = argc >= 7 ? argv[5] : "english";
     std::string lang = argc >= 7 ? argv[6] : "en";
-    rc::require((lang == "hi" || lang == "en" || lang == "auto") &&
+    rc::require((lang == "auto" || ((lang.size() == 2 || lang.size() == 3) &&
+                     std::all_of(lang.begin(), lang.end(), [](char c) { return c >= 'a' && c <= 'z'; }))) &&
                     (kind != "english" || lang == "en"),
                 "unsupported language");
     rc::verify_models(argv[3], argv[4], kind);
