@@ -1,5 +1,5 @@
 # Production overrides. Use with the base file:
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
 # See docs/deployment.md. Compose refuses to start until the required secrets below are set.
 x-callsight-env: &prod-env
   CALLSIGHT_DATABASE_URL: postgresql://${POSTGRES_USER:-callsight}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-callsight}
@@ -20,13 +20,34 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
 
   api:
+    build: !reset null
+    image: ${REPLAYCUE_APP_IMAGE:?exact approved application image ID required}
+    pull_policy: never
     restart: unless-stopped
     ports: !reset []   # only the proxy is published
     environment: *prod-env
 
   worker:
+    build: !reset null
+    image: ${REPLAYCUE_APP_IMAGE:?exact approved application image ID required}
+    pull_policy: never
     restart: unless-stopped
     environment: *prod-env
+
+  socket-init:
+    image: ${REPLAYCUE_NATIVE_IMAGE:?exact approved native image ID required}
+
+  native-asr:
+    image: ${REPLAYCUE_NATIVE_IMAGE:?exact approved native image ID required}
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${REPLAYCUE_ASSETS:?verified local model assets directory required}
+        target: /fixtures
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["/usr/local/bin/native-asr", "--socket-full", "/socket/asr.sock", "/fixtures/model", "/fixtures/vad.onnx", "${REPLAYCUE_MODEL_KIND:?explicit model kind required}", "${REPLAYCUE_LANGUAGE:?explicit language required}", "/spool"]
 
   proxy:
     image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce

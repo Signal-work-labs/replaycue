@@ -1,9 +1,11 @@
 name: CI
 
-# Pull requests only: a push to main re-ran what the PR had just tested (Run workflow re-runs by hand).
+# Re-scan default-branch dependencies weekly even when no code changes.
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "37 3 * * 1"
 
 permissions:
   contents: read
@@ -21,8 +23,9 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - id: diff
         run: |
@@ -40,20 +43,35 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12" # matches services/api/Dockerfile
           cache: pip
-          cache-dependency-path: services/api/pyproject.toml
+          cache-dependency-path: services/api/requirements-*.txt
 
       - name: Test release safeguards
-        run: python -m unittest discover -s scripts -p test_release_preflight.py
+        run: python -m unittest discover -s scripts -p 'test_*.py'
 
       - name: Install
         working-directory: services/api
-        run: pip install -e ".[dev]"
+        run: |
+          pip install --require-hashes --only-binary=:all: -r requirements-build.txt -r requirements-dev.txt
+          pip install --no-index --no-build-isolation -e ".[dev]"
+          pip check
+
+      - name: Audit locked Python dependencies
+        working-directory: services/api
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/pip-audit"
+          "$RUNNER_TEMP/pip-audit/bin/pip" install --require-hashes --only-binary=:all: -r requirements-audit.txt
+          for lock in requirements-asr.txt requirements-app.txt requirements-dev.txt requirements-build.txt requirements-audit.txt; do
+            "$RUNNER_TEMP/pip-audit/bin/pip-audit" --strict --no-deps --disable-pip -r "$lock"
+          done
 
       - name: Start Postgres and MinIO
         run: scripts/test-services.sh up
@@ -77,8 +95,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -93,9 +113,103 @@ jobs:
   docker-build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Match the production ARM64 VPS, retaining the required docker-build job name.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v7
-      - name: Build and probe exact API/worker image
-        run: python3 scripts/release_preflight.py preflight "$(git rev-parse HEAD)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Audit locked frontend dependencies
+        working-directory: services/web
+        run: npm audit --audit-level=moderate
+
+      - name: Audit exact dependencies and native sources
+        run: python3 experiments/direct-ct2-asr/security_check.py
+      - name: Build locked Rust decoder
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 test --release --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --locked --features opus
+          cargo +1.96.0 build --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --release --locked --features opus
+      - name: Fetch pinned model and public test fixture (no execution)
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/ct2-assets"
+          mkdir -p "$assets/model"
+          for f in config.json model.bin tokenizer.json vocabulary.txt; do
+            curl -fLSs --retry 3 --max-time 180 "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/0d3d19a32d3338f10357c0889762bd8d64bbdeba/$f" -o "$assets/model/$f"
+          done
+          curl -fLSs --retry 3 https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/tests/jfk.flac -o "$assets/jfk.flac"
+          echo "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715  $assets/jfk.flac" | sha256sum -c -
+          # Official MIT-licensed Silero release artifact; never install the wrapper.
+          curl -fLSs --retry 3 --max-time 120 https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad_16k_op15.onnx -o "$assets/vad.onnx"
+          echo "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b  $assets/vad.onnx" | sha256sum -c -
+          # Public CC BY-SA 3.0 speech by Pete Trabucco. The actual
+          # offline candidate decodes and resamples the pinned Ogg itself.
+          curl -fLSs --retry 3 --max-time 120 'https://upload.wikimedia.org/wikipedia/commons/1/1f/%22DayBreak%22_with_Jay_Young_on_the_USA_Radio_Network.ogg' -o "$assets/phone.ogg"
+          echo "4aa8dbc00718617339a95f41727d74ae44db1df1e89ca781ecb23636de25224d  $assets/phone.ogg" | sha256sum -c -
+          chmod -R a+rX "$assets"
+      - name: Build isolated ARM64 reference (test and vendor binary donor only)
+        run: |
+          set -euo pipefail
+          ctx="$RUNNER_TEMP/ct2-image"
+          mkdir -p "$ctx"
+          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py,stress_long.py} "$ctx/"
+          cp services/api/requirements-build.txt "$ctx/"
+          cp experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$ctx/decoder"
+          docker build --platform linux/arm64 -f "$ctx/Dockerfile.wolfi" --tag replaycue-ct2-reference "$ctx"
+      - name: Materialize existing benchmark fixture for native protocol test
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/ct2-assets/silent-10min-stereo-48k.wav" <<'PYCODE'
+          import sys, wave
+          with wave.open(sys.argv[1], "wb") as w:
+              w.setparams((2,2,48000,0,"NONE","not compressed"))
+              second=bytes(48000*2*2)
+              for _ in range(600):
+                  w.writeframesraw(second)
+          PYCODE
+      - name: Build and verify native runtime (no Python, SQLite or FFmpeg)
+        run: bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-reference
+      - name: Build canonical application image (no FFmpeg)
+        run: docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -f services/api/Dockerfile -t replaycue-app-only-experiment .
+      - name: Native queue worker, wire framing, parity and 600s limit
+        run: bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" replaycue-ct2-reference
+      - name: Extended native V2 long recording qualification
+        run: bash scripts/test-native-long.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" --full-limit
+      - name: Prepare host-only fixture encoder (never shipped)
+        run: |
+          if ! command -v flac >/dev/null; then
+            sudo apt-get -o APT::Update::Error-Mode=any update
+            sudo apt-get install -y --no-install-recommends flac
+          fi
+      - name: V3 normalized high-rate stereo offline qualification
+        run: bash scripts/test-native-full.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets"
+      - name: Verify exact release candidate image identities and migrations
+        run: |
+          app="$(docker image inspect replaycue-app-only-experiment --format '{{.Id}}')"
+          native="$(docker image inspect replaycue-native-pipeline:local --format '{{.Id}}')"
+          python3 scripts/native_release_preflight.py "$(git rev-parse HEAD)" "$app" "$native" > "$RUNNER_TEMP/native-candidate.json"
+          cat "$RUNNER_TEMP/native-candidate.json"
+      - name: Real Ogg and FLAC uploads through production Compose in isolation
+        run: |
+          app="$(docker image inspect replaycue-app-only-experiment --format '{{.Id}}')"
+          native="$(docker image inspect replaycue-native-pipeline:local --format '{{.Id}}')"
+          bash scripts/qualify-native-release.sh "$app" "$native" "$RUNNER_TEMP/ct2-assets" english en
+      - name: Scan both exact runtime images (native medium+, app high+)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          curl -fLSs --retry 3 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz -o "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          native="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["native-asr"])' "$RUNNER_TEMP/native-candidate.json")"
+          app="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["api"])' "$RUNNER_TEMP/native-candidate.json")"
+          "$dir/grype" "docker:$native" --fail-on medium
+          "$dir/grype" "docker:$app" --fail-on high
