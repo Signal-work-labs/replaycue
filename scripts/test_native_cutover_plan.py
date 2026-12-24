@@ -17,11 +17,13 @@ def receipt():
                      "compose_sha256":"2"*64,"volumes":{**volumes,"native-socket":"callsight_socket","native-spool":"callsight_spool"},"revision":"a"*40},
         "observed":{"running_images":incumbent.copy(),"applied_versions":list(old),"processing_jobs":0,
                     "spool_free_bytes":4*1024**3,"memory_headroom_bytes":4*1024**3,
-                    "controller_app_held":True,"write_ingress_held":True,"legacy_worker_stopped":True},
+                    "controller_app_held":True,"write_ingress_held":True,"legacy_worker_stopped":True,"incumbent_diarization":"none"},
         "backup":{"manifest_sha256":"3"*64,"object_manifest_sha256":"4"*64,"restored_versions":list(old),"backup_restored":True},
         "qualification":{"ci_revision":"a"*40,"model_manifest_sha256":"5"*64,"model_kind":"multilingual-small","language":"auto",
                         "native_full_boundary_passed":True,"language_profile_qualified":True,"diarization_compatible":True,
-                        "model_manifest_verified":True,"spool_recovery_passed":True}}
+                        "model_manifest_verified":True,"spool_recovery_passed":True,
+                        "provider":"native_ct2_full","diarization_mode":"none",
+                        "image_ids":{"api":sha("3"),"worker":sha("3"),"native-asr":sha("4")},"compose_sha256":"2"*64}}
 
 
 class CutoverTests(unittest.TestCase):
@@ -59,3 +61,16 @@ class CutoverTests(unittest.TestCase):
         with self.assertRaises(ValueError):assess(r)
         r=receipt();r["candidate"]["images"]["native-asr"]="native:latest"
         with self.assertRaises(ValueError):assess(r)
+
+
+    def test_no_implicit_diarization_downgrade_and_exact_receipt(self):
+        r=receipt()
+        r["observed"]["incumbent_diarization"]="pyannote"
+        self.assertIn("incumbent mono diarization cannot be silently disabled",assess(r)["blockers"])
+        r["qualification"].update(provider="native_ct2_diarized",diarization_mode="sherpa")
+        self.assertEqual(assess(r)["decision"],"eligible_for_operator_review")
+        # A passing test on V3 or a different image/config is not V4 evidence.
+        for field,value in (("provider","native_ct2_full"),("compose_sha256","b"*64),("image_ids",{"api":"sha256:"+"3"*64,"worker":"sha256:"+"3"*64,"native-asr":"sha256:"+"5"*64})):
+            bad=copy.deepcopy(r);bad["qualification"][field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):
+                assess(bad)

@@ -153,3 +153,13 @@ tests are not a representative diarization error rate, overlap transcription
 benchmark, long continuous speech benchmark, or complete embedded dependency
 SBOM. The image remains research-only until those and deployment, language
 quality, reproducible vendor-component provenance and resource limits qualify.
+
+Hindi screening uses the official Collabora CC BY 4.0 CTranslate2 conversion
+`collabora/faster-whisper-small-hindi` at
+`92e09a8982af971cf2033ed592d4ef8b249baad2`; all five data artifacts are SHA-256
+pinned. The explicit `hindi-small` mode requires `hi`, never automatically
+routes English or multilingual calls to a Hindi specialist. The small screening
+compares nine fixed FLEURS public Hindi read-speech clips with native small on
+the same forced language, image memory cap and word alignment; rejection is
+failure, and improvement must be at least 20% relative with WER at most 30%.
+This is not a qualified production language profile or Hinglish benchmark.

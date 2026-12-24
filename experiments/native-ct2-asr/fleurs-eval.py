@@ -37,13 +37,13 @@ def verify(path, digest):
     assert hashlib.sha256(path.read_bytes()).hexdigest()==digest, path.name
 
 
-def native(args, fixture, language):
+def native(args, fixture, language, kind="multilingual-small"):
     proc = subprocess.run(["docker","run","--rm","--network","none","--read-only","--cap-drop","ALL",
         "--security-opt","no-new-privileges","--memory","2g","--cpus","2","--pids-limit","128",
         "--tmpfs","/tmp:rw,nosuid,nodev,noexec,size=128m",
         "-v",f"{args.assets}:/speech:ro","-v",f"{args.model}:/model:ro",
         "-v",f"{args.vad}:/vad.onnx:ro",args.image,"/usr/local/bin/native-asr","--source",
-        f"/speech/{fixture}", "/model","/vad.onnx","multilingual-small",language],
+        f"/speech/{fixture}", "/model","/vad.onnx",kind,language],
         text=True,capture_output=True,timeout=180)
     if proc.returncode:
         raise RuntimeError(proc.stderr.strip()[:400])

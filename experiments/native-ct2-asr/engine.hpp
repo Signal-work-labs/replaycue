@@ -296,8 +296,21 @@ class Tokenizer {
     for (int i = 0; i < 256; i++)
       if (!present[i]) reverse[next++] = i;
     std::ifstream f(vocab);
+    require(bool(f), "missing vocabulary");
+    std::vector<std::string> json_vocab;
+    if (std::filesystem::path(vocab).extension() == ".json") {
+      auto rows=json::parse(f);
+      require(rows.is_array() && rows.size()==51865,"unexpected JSON vocabulary size");
+      json_vocab=rows.get<std::vector<std::string>>();
+    }
+    size_t position=0;
+    auto next_token=[&](std::string& line) {
+      if(json_vocab.empty())return bool(std::getline(f,line));
+      if(position>=json_vocab.size())return false;
+      line=json_vocab[position++];return true;
+    };
     std::string line;
-    while (bytes.size() < eot && std::getline(f, line)) {
+    while (bytes.size() < eot && next_token(line)) {
       std::string token;
       for (auto c : codepoints(line)) {
         auto it = reverse.find(c);
@@ -314,7 +327,7 @@ class Tokenizer {
         {no_ts, "<|notimestamps|>"}, {en, "<|en|>"},
         {hi, "<|hi|>"}, {transcribe, "<|transcribe|>"}};
     for (size_t id = eot; id <= no_ts; ++id) {
-      require(bool(std::getline(f, line)), "truncated vocabulary");
+      require(next_token(line), "truncated vocabulary");
       auto it = special.find(id);
       require(it == special.end() || it->second == line,
               "unexpected special token");
@@ -470,9 +483,9 @@ class Engine {
   ctranslate2::models::Whisper model;
   std::string language;
   Engine(const std::string& dir, const std::string& v, bool multilingual,
-         const std::string& lang)
+         const std::string& lang, bool json_vocab=false)
       : vad(v),
-        tokenizer(dir + "/vocabulary.txt", multilingual),
+        tokenizer(dir + (json_vocab?"/vocabulary.json":"/vocabulary.txt"), multilingual),
         model(dir, ctranslate2::Device::CPU, ctranslate2::ComputeType::INT8,
               {0}, false, cfg()), language(lang) {
     require(model.is_multilingual() == multilingual && model.n_mels() == 80,

@@ -79,7 +79,8 @@ def assess(receipt):
     require(all(isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}",x) for x in candidate["volumes"].values()),"invalid volume identity")
     require(len(set(candidate["volumes"].values()))==len(candidate["volumes"]),"shared spool/socket/persistent volume identity")
     exact_keys(observed,{"running_images","applied_versions","processing_jobs","spool_free_bytes","memory_headroom_bytes",
-                         "controller_app_held","write_ingress_held","legacy_worker_stopped"},"host evidence")
+                         "controller_app_held","write_ingress_held","legacy_worker_stopped","incumbent_diarization"},"host evidence")
+    require(observed["incumbent_diarization"] in ("none","pyannote"),"unknown incumbent diarization profile")
     images(observed["running_images"],{"api","worker"})
     require(observed["running_images"]==previous["images"],"observed incumbent image drift")
     applied=observed["applied_versions"]
@@ -91,10 +92,16 @@ def assess(receipt):
     restored=backup["restored_versions"]
     require(isinstance(restored,list) and len(restored)==len(set(restored)) and set(restored)==set(old),"backup restore schema mismatch")
     exact_keys(qualification,{"ci_revision","model_manifest_sha256","model_kind","language","native_full_boundary_passed",
-                              "language_profile_qualified","diarization_compatible","model_manifest_verified","spool_recovery_passed"},
+                              "language_profile_qualified","diarization_compatible","model_manifest_verified","spool_recovery_passed",
+                              "provider","diarization_mode","image_ids","compose_sha256"},
                "qualification")
     require(qualification["ci_revision"]==revision,"CI result is for another revision")
     digest(qualification["model_manifest_sha256"],"model manifest")
+    images(qualification["image_ids"],ROLES)
+    require(qualification["image_ids"]==candidate["images"],"qualification image identities differ")
+    require(qualification["compose_sha256"]==candidate["compose_sha256"],"qualification compose fingerprint differs")
+    require((qualification["provider"],qualification["diarization_mode"]) in {
+        ("native_ct2_full","none"),("native_ct2_diarized","sherpa")},"provider and diarization mode mismatch")
     require(qualification["model_kind"] in {"english","multilingual-tiny","multilingual-small"},
             "explicit supported model kind required")
     require(isinstance(qualification["language"],str) and re.fullmatch(r"(auto|[a-z]{2,3})",qualification["language"]),
@@ -103,6 +110,8 @@ def assess(receipt):
     all_flags={k:v for data in (observed,backup,qualification) for k,v in data.items() if k in FLAGS}
     require(set(all_flags)==FLAGS and all(type(x) is bool for x in all_flags.values()), "qualification flags must be JSON booleans")
     blocked=[k for k,v in all_flags.items() if not v]
+    if observed["incumbent_diarization"]=="pyannote" and qualification["diarization_mode"]!="sherpa":
+        blocked.append("incumbent mono diarization cannot be silently disabled")
     if observed["processing_jobs"]:blocked.append("active jobs must drain")
     if observed["spool_free_bytes"]<MIN_SPOOL_FREE:blocked.append("insufficient private spool disk")
     if observed["memory_headroom_bytes"]<MIN_MEMORY_HEADROOM:blocked.append("insufficient measured memory headroom")

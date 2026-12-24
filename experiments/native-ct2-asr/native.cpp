@@ -258,7 +258,15 @@ void verify_models(const fs::path& model, const fs::path& vad,
        "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df"},
       {"vocabulary.txt",
        "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"}};
-  if (kind != "english") {
+  if (kind == "hindi-small") {
+    hashes={
+      {"config.json","a009751ea519c21514a766f08b33784c0ce0aef4f3fafdc3687f56e33ef35b1a"},
+      {"model.bin","0ad00358a5dd71fc8e094a768caa1f67dad9dbb107641cc6323502a0bf7c2ef7"},
+      {"tokenizer.json","27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566"},
+      {"vocabulary.json","5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47"},
+      {"preprocessor_config.json","a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"}
+    };
+  } else if (kind != "english") {
     require(kind == "multilingual-tiny" || kind == "multilingual-small",
             "unsupported model");
     hashes = {
@@ -280,7 +288,7 @@ void verify_models(const fs::path& model, const fs::path& vad,
   }
   require(count == hashes.size(), "missing model files");
   for (auto& [name, hash] : hashes)
-    verify(model / name, hash, (kind == "multilingual-small" && name == "model.bin" ? 500UL : 100UL) * 1024 * 1024);
+    verify(model / name, hash, ((kind == "multilingual-small" || kind == "hindi-small") && name == "model.bin" ? 500UL : 100UL) * 1024 * 1024);
   verify(vad,
          "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b",
          5 * 1024 * 1024);
@@ -747,7 +755,7 @@ int main(int argc, char** argv) {
     std::string lang = argc >= 7 ? argv[6] : "en";
     rc::require((lang == "auto" || ((lang.size() == 2 || lang.size() == 3) &&
                      std::all_of(lang.begin(), lang.end(), [](char c) { return c >= 'a' && c <= 'z'; }))) &&
-                    (kind != "english" || lang == "en"),
+                    (kind != "english" || lang == "en") && (kind != "hindi-small" || lang == "hi"),
                 "unsupported language");
     rc::verify_models(argv[3], argv[4], kind);
     std::string mode = argv[1];
@@ -772,7 +780,7 @@ int main(int argc, char** argv) {
       rc::require(access("/opt/diarization/bin/replaycue-diarize",X_OK)==0,"diarization helper unavailable");
       limits.diarization=true;
     }
-    rc::Engine engine(argv[3], argv[4], kind != "english", lang);
+    rc::Engine engine(argv[3], argv[4], kind != "english", lang, kind=="hindi-small");
     if (mode == "--source" || mode == "--source-long" || mode == "--source-full")
       std::cout << rc::transcribe(argv[2], engine, limits).dump() << "\n";
     else if (mode == "--socket" || mode == "--socket-long" || mode == "--socket-full" || diarization)

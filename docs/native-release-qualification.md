@@ -252,3 +252,38 @@ commits and the exact package inventory/linkage and scans at medium+ before
 processing the public 46-second mono fixture. It is never the app runtime.
 Additional embedded source provenance, longer recording/clustering and
 overlap/word alignment parity remain mandatory before shipping.
+
+### V4 worker, Hindi screening and restoration rehearsal
+
+RCASR004 is an explicitly isolated worker overlay, not the production Compose
+default. The helper uses fixed-memory 120-second windows and anonymous
+within-recording speaker clusters; unsupported words receive an explicit
+Unknown speaker label. The real V4 upload and report test checks label
+continuity across a 120-second boundary. The local 46.4-second public-speech
+fixture across deliberately short 12-second windows retained two clusters
+(approximately 243 MB peak RSS on Apple Silicon); actual Linux derivative
+security and worker results must come from the exact new CI head.
+
+The Hindi-specialized official Collabora model is forced Hindi only; the
+screening test compares nine pinned FLEURS utterances against multilingual
+small, with no rejected utterances, a <=30% WER threshold and >=20% relative
+reduction. It remains a research candidate and does not qualify Hinglish.
+
+The actual restoration drill runs two disposable, internally networked
+Compose projects. It applies the exact predecessor migrations up to 0027,
+seeds fictional state and a licensed public speech recording, obtains a
+PostgreSQL custom-format dump and downloads the object from MinIO, creates
+a checksum manifest, restores into separate fresh volumes, compares prior
+schema/rows/transcript/recording bytes, and applies 0028 exactly once.
+It verifies a surviving queued claim uses the new heartbeat field.
+The live controller remains untouched.
+
+For operator cutover: the offline receipt must now bind CI and qualification
+to the exact three image IDs and Compose fingerprint, with an explicit
+incumbent diarization mode and qualified matching provider/mode. A legacy
+pyannote configuration cannot silently become an unlabelled V3 worker.
+A CI backup rehearsal does not substitute for an independently restored,
+verified live backup. Keep the application held under the controller lock,
+drain writes/jobs, measure RAM and disk, stage exact images and verified
+models, and review the live receipt before any coordinated switch. Do not
+restore into the live database or resume traffic automatically on a failure.
