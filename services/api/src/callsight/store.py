@@ -46,8 +46,10 @@ def connect(database_url: str) -> AbstractContextManager[psycopg.Connection]:
     return pool.connection()
 
 
-# A job claimed longer ago than this is assumed to belong to a crashed worker and is retried.
+# The immutable claim timestamp fences attempts. Renewal updates a separate
+# column so an active multi-hour job is not reclaimed or counted as another import.
 STALE_CLAIM = "2 hours"
+FRESH_CLAIM = f"COALESCE(claim_heartbeat_at, claimed_at) >= clock_timestamp() - interval '{STALE_CLAIM}'"
 
 
 def _insert_results(conn: psycopg.Connection, call_id: UUID, transcript: Transcript, report: CallReport) -> None:
@@ -100,13 +102,13 @@ def create_queued_call(
         )
 
 
-def set_recording_key(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime, key: str) -> None:
+def set_recording_key(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime, key: str) -> bool:
     with conn.transaction():
-        conn.execute(
+        return bool(conn.execute(
             "UPDATE calls SET recording_key = %s, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
-            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
             (key, call_id, claimed_at),
-        )
+        ).rowcount)
 
 
 def recording_key(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> str | None:
@@ -759,13 +761,24 @@ def claim_job(conn: psycopg.Connection) -> dict[str, Any] | None:
     """Atomically take the oldest queued (or stale) audio job; safe with several workers."""
     with conn.transaction():
         return conn.execute(
-            "UPDATE calls SET status = 'processing', claimed_at = clock_timestamp(), error = NULL, import_failure_code = NULL"
+            "UPDATE calls SET status = 'processing', claimed_at = clock_timestamp(), claim_heartbeat_at = clock_timestamp(), error = NULL, import_failure_code = NULL"
             " WHERE id = (SELECT id FROM calls"
             "   WHERE status = 'queued'"
-            f"     OR (status = 'processing' AND claimed_at < now() - interval '{STALE_CLAIM}')"
+            f"     OR (status = 'processing' AND COALESCE(claim_heartbeat_at, claimed_at) < clock_timestamp() - interval '{STALE_CLAIM}')"
             "   ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)"
             " RETURNING id, org_id, external_id, source, recording_key, recording_url, speaker_names, rep_speaker, claimed_at"
         ).fetchone()
+
+
+def renew_job(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime) -> bool:
+    """Refresh only a still-live attempt. An expired or stolen lease cannot be revived."""
+    with conn.transaction():
+        conn.execute("SET LOCAL statement_timeout = '5s'")
+        return bool(conn.execute(
+            "UPDATE calls SET claim_heartbeat_at = clock_timestamp()"
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
+            (call_id, claimed_at),
+        ).rowcount)
 
 
 def complete_job(
@@ -775,8 +788,8 @@ def complete_job(
     with conn.transaction():
         updated = conn.execute(
             "UPDATE calls SET status = 'done', duration_s = %s, summary = %s, talk_share = %s, rep_speaker = %s,"
-            " stats = %s, claimed_at = NULL, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
-            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            " stats = %s, claimed_at = NULL, claim_heartbeat_at = NULL, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
             (report.duration_s, report.summary, Jsonb(report.talk_share), rep_speaker, Jsonb(report.stats),
              call_id, claimed_at),
         )
@@ -847,8 +860,8 @@ def fail_job(
 ) -> None:
     with conn.transaction():
         conn.execute(
-            "UPDATE calls SET status = 'failed', error = %s, import_failure_code = %s, claimed_at = NULL"
-            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            "UPDATE calls SET status = 'failed', error = %s, import_failure_code = %s, claimed_at = NULL, claim_heartbeat_at = NULL"
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
             (error[:2000], failure_code, call_id, claimed_at),
         )
 
@@ -857,7 +870,7 @@ def refresh_zoom_import(conn, org_id: UUID, source_ref: str, signed_at_ms: int, 
     """Requeue exactly one failed import when a newer verified Zoom delivery supplies a changed URL."""
     row = conn.execute(
         "UPDATE calls SET recording_url = %s, zoom_delivery_at_ms = %s, status = 'queued', "
-        "claimed_at = NULL, error = NULL, import_failure_code = NULL "
+        "claimed_at = NULL, claim_heartbeat_at = NULL, error = NULL, import_failure_code = NULL "
         "WHERE org_id = %s AND source = 'zoom' AND source_ref = %s "
         "AND status = 'failed' AND import_failure_code = 'source_unavailable' "
         "AND recording_key IS NULL AND recording_url IS DISTINCT FROM %s "
@@ -870,7 +883,7 @@ def refresh_zoom_import(conn, org_id: UUID, source_ref: str, signed_at_ms: int, 
 def retry_import(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> bool:
     """Requeue the existing call once, preserving its import source and identifier."""
     return bool(conn.execute(
-        "UPDATE calls SET status = 'queued', claimed_at = NULL, error = NULL, import_failure_code = NULL"
+        "UPDATE calls SET status = 'queued', claimed_at = NULL, claim_heartbeat_at = NULL, error = NULL, import_failure_code = NULL"
         " WHERE id = %s AND org_id = %s AND status = 'failed'"
         " AND (recording_key IS NOT NULL OR recording_url IS NOT NULL)"
         " AND NOT (source = 'zoom' AND import_failure_code IS NOT DISTINCT FROM 'source_unavailable' AND recording_key IS NULL)",

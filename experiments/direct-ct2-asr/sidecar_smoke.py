@@ -90,6 +90,7 @@ job = {"id": uuid.UUID("00000000-0000-4000-8000-000000000001"),
 with ExitStack() as stack:
     stack.enter_context(patch.object(worker.store, "connect", side_effect=lambda _: nullcontext(object())))
     stack.enter_context(patch.object(worker.store, "claim_job", return_value=job))
+    stack.enter_context(patch.object(worker.store, "renew_job", return_value=True))
     stack.enter_context(patch.object(worker.recordings, "download",
                                     side_effect=lambda _settings, _key, path: shutil.copyfile(samples/"110s.wav", path)))
     stack.enter_context(patch.object(worker.store, "org_competitors", return_value=[]))

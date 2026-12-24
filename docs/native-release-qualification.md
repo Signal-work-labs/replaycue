@@ -49,8 +49,10 @@ CI additionally exercises 660 seconds of repeated spoken material, a
 990-second upload above the original 64 MiB limit and a sparse exact 500 MiB
 upload with real speech at both ends. The two-hour and decoded PCM cap
 still do not cover the full legacy maximum high-rate/long compressed media.
-A production rollout must add a validated spool quota/cleanup policy,
-long-running job claim renewal and further representative content tests. Optional mono diarization is unsupported. The tested
+A production rollout must add a validated spool quota/cleanup policy
+and further representative content tests. The new fenced claim heartbeat
+(migration 0028) preserves active multi-hour attempts; expiry/reclaim and
+stale-write rejection are covered by real Postgres tests. Optional mono diarization is unsupported. The tested
 native multilingual-small model was 66% WER on five Hindi/Hinglish clips;
 automatic language detection accepted only two of five. The previous production default
 provider is multilingual small, not tiny.en. Legacy users can select additional
@@ -125,3 +127,16 @@ the draft release Compose uses V2. No automatic fallback. A fresh 0700 spool vol
 and a 128 MiB free-space reserve is enforced in addition to the upload and
 decoded bounds. The local/CI test cleans its own fresh volumes; a production
 crash/restart policy is still required before enabling the long service.
+
+### Long-running claim recovery
+
+The immutable claimed_at is the attempt fence. A separate nullable heartbeat
+column is renewed every 30 seconds on its own pooled connection while audio
+processing blocks. Freshness uses the database clock and a two-hour expiry;
+expired claims cannot renew, persist results, fail another attempt, or attach
+recordings. Remote recordings use unique per-attempt object keys so an obsolete
+worker cannot overwrite the winner. Known rejected objects are cleaned up;
+uncertain storage/DB commits are preserved for operator reconciliation.
+Migration 0028 is additive but changes the release fingerprint, so the old
+automatic exact-image rollback planner must refuse across it. Do not deploy
+the migration without the reviewed rollout/restore plan.

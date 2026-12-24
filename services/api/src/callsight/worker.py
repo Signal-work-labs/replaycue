@@ -9,8 +9,9 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 import tempfile
+import threading
 import time
 from pathlib import Path, PurePath
 from urllib.parse import urlsplit
@@ -31,6 +32,47 @@ IDLE_SLEEP_S = 2.0
 PURGE_EVERY_S = 3600
 EMBED_BATCH = 64
 EMBED_RETRY_S = 60  # wait this long after the embedding server fails before trying again
+CLAIM_HEARTBEAT_S = 30.0
+
+
+class LeaseLost(RuntimeError):
+    pass
+
+
+class JobLease:
+    """A separate pooled connection refreshes the immutable attempt while ASR blocks."""
+
+    def __init__(self, database_url: str, call_id: UUID, claimed_at: datetime):
+        self.database_url, self.call_id, self.claimed_at = database_url, call_id, claimed_at
+        self.stop = threading.Event()
+        self.lost = threading.Event()
+        self.thread = threading.Thread(target=self._run, name="call-lease", daemon=True)
+
+    def _run(self) -> None:
+        while not self.stop.wait(CLAIM_HEARTBEAT_S):
+            try:
+                with store.connect(self.database_url) as conn:
+                    renewed = store.renew_job(conn, self.call_id, self.claimed_at)
+                if not renewed:
+                    self.lost.set()
+                    return
+            except Exception:
+                # A transient DB outage is retried; every write still checks the
+                # DB clock and immutable attempt token. Never log DB secrets.
+                log.warning("could not renew claim for call %s; will retry", self.call_id)
+
+    def check(self) -> None:
+        if self.lost.is_set():
+            raise LeaseLost("claim expired or was replaced")
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join(timeout=35)
+
 
 
 def process_one(settings: Settings, asr) -> bool:
@@ -42,6 +84,12 @@ def process_one(settings: Settings, asr) -> bool:
         return False
     call_id = job["id"]
     claimed_at = job["claimed_at"]
+    with JobLease(settings.database_url, call_id, claimed_at) as lease:
+        return _process_claim(settings, asr, job, lease)
+
+
+def _process_claim(settings: Settings, asr, job, lease: JobLease) -> bool:
+    call_id, claimed_at = job["id"], job["claimed_at"]
     stage = "download"
     log.info("processing call %s", call_id)
     try:
@@ -57,9 +105,10 @@ def process_one(settings: Settings, asr) -> bool:
                 text = vtt_to_text(Path(f"{tmp}/transcript.vtt").read_text(encoding="utf-8", errors="replace"))
                 transcript = create("asr", "text").transcribe(text, job["external_id"])
             else:  # handed over by a connector as a URL: fetch it into storage first
-                path = _fetch_into_storage(settings, call_id, claimed_at, job["recording_url"], tmp)
+                path = _fetch_into_storage(settings, call_id, claimed_at, job["recording_url"], tmp, lease)
                 stage = "transcription"
                 transcript = asr.transcribe(path, job["external_id"])
+        lease.check()
         stage = "analysis"
         transcript, rep = name_speakers(transcript, job.get("speaker_names"), job.get("rep_speaker"))
         with store.connect(settings.database_url) as conn:
@@ -67,10 +116,13 @@ def process_one(settings: Settings, asr) -> bool:
             deal_stage = store.call_deal_stage(conn, job["org_id"], call_id)
             call_settings = auth.settings_for_org(conn, job["org_id"], settings, deal_stage)
         report = analyze_transcript(transcript, settings=call_settings, extra_competitors=competitors, rep_speaker=rep)
+        lease.check()
         with store.connect(settings.database_url) as conn:
             completed = store.complete_job(conn, call_id, claimed_at, transcript, report, rep)
         if completed:
             log.info("call %s done: %d segments, %d insights", call_id, len(transcript.segments), len(report.insights))
+    except LeaseLost:
+        log.info("discarded obsolete attempt for call %s", call_id)
     except Exception as exc:  # one bad recording must not stop the worker
         status = exc.status if isinstance(exc, remote.RemoteHTTPError) else None
         if stage == "download" and status in (401, 403, 404, 410):
@@ -82,8 +134,14 @@ def process_one(settings: Settings, asr) -> bool:
         else:
             message = f"{type(exc).__name__}: {exc}"
             log.exception("call %s failed", call_id)
-        with store.connect(settings.database_url) as conn:
-            store.fail_job(conn, call_id, claimed_at, message, stage)
+        # An obsolete attempt may never mark a newer attempt failed, even
+        # when the DB was unreachable during a long inference.
+        if not lease.lost.is_set():
+            try:
+                with store.connect(settings.database_url) as conn:
+                    store.fail_job(conn, call_id, claimed_at, message, stage)
+            except Exception:
+                log.warning("could not record call %s failure; lease will expire", call_id)
     return True
 
 
@@ -144,16 +202,28 @@ def _extension(url: str) -> str:
     return PurePath(parts.path).suffix.lower() or PurePath(parts.fragment).suffix.lower()
 
 
-def _fetch_into_storage(settings: Settings, call_id: UUID, claimed_at: datetime, url: str, tmp: str) -> str:
+def _fetch_into_storage(settings: Settings, call_id: UUID, claimed_at: datetime, url: str, tmp: str, lease: JobLease) -> str:
     ext = _extension(url)
     if ext not in recordings.AUDIO_TYPES:
         raise ValueError(f"recording_url must end in one of {sorted(recordings.AUDIO_TYPES)}")
     path = f"{tmp}/recording{ext}"
     remote.fetch(url, path)
-    key = f"{call_id}/recording{ext}"
+    lease.check()
+    # Each attempt writes a unique object. A worker that loses its claim
+    # cannot overwrite the newer attempt's recording.
+    key = f"{call_id}/recording-{uuid4().hex}{ext}"
     recordings.upload_file(settings, key, path, recordings.AUDIO_TYPES[ext])
     with store.connect(settings.database_url) as conn:
-        store.set_recording_key(conn, call_id, claimed_at, key)  # retries and playback use the stored copy
+        accepted = store.set_recording_key(conn, call_id, claimed_at, key)
+    if not accepted:
+        # This exact object was never attached to a call. On uncertain DB
+        # commit errors we deliberately do not delete it blindly.
+        try:
+            recordings.remove(settings, key)
+        except Exception:
+            log.warning("could not clean rejected recording attempt for call %s", call_id)
+        raise LeaseLost("recording attempt no longer owns call")
+    lease.check()
     return path
 
 
