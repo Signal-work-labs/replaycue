@@ -16,6 +16,10 @@ from .whisper_asr import merge_channels, split_on_pauses
 @register("asr", "direct_ct2")
 class DirectCT2ASR:
     name = "direct_ct2"
+    _magic = wire.MAGIC
+    _max_upload = wire.MAX_UPLOAD
+    _max_duration = wire.MAX_DURATION
+    _deadline_s = 900
 
     def __init__(self, *, socket_path: str, diarization: str = "", **_: object):
         if diarization:
@@ -33,16 +37,16 @@ class DirectCT2ASR:
         fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as recording:
             info = os.fstat(recording.fileno())
-            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= wire.MAX_UPLOAD:
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= self._max_upload:
                 raise ValueError("recording outside isolated ASR upload limit")
-            deadline = time.monotonic() + 900
+            deadline = time.monotonic() + self._deadline_s
             try:
                 if not stat.S_ISSOCK(os.lstat(self.socket_path).st_mode):
                     raise ValueError("configured ASR path is not a Unix socket")
                 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
                     conn.settimeout(10)
                     conn.connect(self.socket_path)
-                    wire.send(conn, wire.HEADER.pack(wire.MAGIC, fmt, info.st_size), deadline)
+                    wire.send(conn, wire.HEADER.pack(self._magic, fmt, info.st_size), deadline)
                     remaining = info.st_size
                     while remaining:
                         chunk = recording.read(min(wire.BLOCK, remaining))
@@ -56,7 +60,7 @@ class DirectCT2ASR:
                     result = wire.receive_json(conn, deadline)
             except OSError as exc:
                 raise RuntimeError("isolated ASR connection failed") from exc
-        stereo, words = wire.validate_result(result)
+        stereo, words = wire.validate_result(result, max_duration=self._max_duration)
         channels = {"Speaker 1": [], "Speaker 2": []}
         for w in words:
             channels[w["speaker"]].append((w["start"], w["end"], w["word"]))
@@ -65,3 +69,15 @@ class DirectCT2ASR:
             raise ValueError("no speech found in the recording")
         return Transcript(call_id=call_id, segments=segments, stereo=stereo,
                           media_duration_s=float(result["duration_seconds"]))
+
+
+@register("asr", "native_ct2_long")
+class NativeLongASR(DirectCT2ASR):
+    """Explicit long-protocol qualification; no fallback to short/legacy."""
+    name = "native_ct2_long"
+    _magic = wire.LONG_MAGIC
+    _max_upload = wire.LONG_MAX_UPLOAD
+    _max_duration = wire.LONG_MAX_DURATION
+    # Leaves margin under the current two-hour database claim expiry.
+    # A production multi-hour job still needs independently validated leasing.
+    _deadline_s = 5400

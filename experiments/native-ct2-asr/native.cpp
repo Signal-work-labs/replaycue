@@ -20,6 +20,24 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 constexpr size_t max_upload = 64 * 1024 * 1024, max_pcm = 120 * 1024 * 1024,
                  max_response = 16 * 1024 * 1024;
+// Separate opt-in qualification protocol. Legacy RCASR001 limits stay intact.
+// The decoder's existing hard bounds are retained, not silently relaxed.
+constexpr uint64_t long_upload = 500ULL * 1024 * 1024,
+                   long_pcm = 1024ULL * 1024 * 1024, long_seconds = 7200;
+constexpr int block_seconds = 240, block_context = 8;
+struct Limits {
+  uint64_t upload = max_upload, pcm = max_pcm, seconds = 600;
+  std::string scratch = "/tmp";
+  bool extended = false;
+};
+Limits extended_limits(const std::string& scratch) {
+  struct stat st{};
+  require(!scratch.empty() && scratch.front() == '/' && scratch != "/tmp" &&
+              !lstat(scratch.c_str(), &st) && S_ISDIR(st.st_mode) &&
+              st.st_uid == geteuid() && !(st.st_mode & 0077) && fs::is_empty(scratch),
+          "extended ASR requires a dedicated private disk spool");
+  return {long_upload, long_pcm, long_seconds, scratch, true};
+}
 struct Fd {
   int fd = -1;
   explicit Fd(int f = -1) : fd(f) {}
@@ -31,9 +49,11 @@ struct Fd {
 };
 struct Temp {
   fs::path path;
-  Temp() {
-    char dir[] = "/tmp/rc-native-XXXXXX";
-    auto p = mkdtemp(dir);
+  explicit Temp(const std::string& root = "/tmp") {
+    std::string pattern = root + "/rc-native-XXXXXX";
+    std::vector<char> dir(pattern.begin(), pattern.end());
+    dir.push_back(0);
+    auto p = mkdtemp(dir.data());
     if (!p) throw std::runtime_error("temporary directory");
     path = p;
   }
@@ -170,7 +190,10 @@ uint32_t u32(const unsigned char* p) {
 uint16_t u16(const unsigned char* p) {
   return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
 }
-Samples read_pcm(const fs::path& path, int hz, size_t frames) {
+Samples read_pcm_range(const fs::path& path, int hz, size_t frames,
+                       size_t first, size_t count) {
+  require(first <= frames && count > 0 && count <= frames - first,
+          "invalid PCM range");
   require(!fs::is_symlink(path) && fs::is_regular_file(path) &&
               fs::file_size(path) == 44 + frames * 2,
           "unexpected PCM file size");
@@ -184,11 +207,12 @@ Samples read_pcm(const fs::path& path, int hz, size_t frames) {
               u16(h + 32) == 2 && u16(h + 34) == 16 &&
               memcmp(h + 36, "data", 4) == 0 && u32(h + 40) == frames * 2,
           "PCM format mismatch");
-  Samples samples(frames);
+  require(bool(f.seekg(44 + static_cast<std::streamoff>(first) * 2)), "PCM seek failed");
+  Samples samples(count);
   std::array<unsigned char, 65536> block{};
   size_t pos = 0;
-  while (pos < frames) {
-    size_t n = std::min(frames - pos, block.size() / 2);
+  while (pos < count) {
+    size_t n = std::min(count - pos, block.size() / 2);
     require(bool(f.read(reinterpret_cast<char*>(block.data()), n * 2)),
             "truncated PCM");
     for (size_t i = 0; i < n; i++)
@@ -197,15 +221,116 @@ Samples read_pcm(const fs::path& path, int hz, size_t frames) {
   }
   return samples;
 }
-json transcribe(const fs::path& src, Engine& engine) {
+Samples read_pcm(const fs::path& path, int hz, size_t frames) {
+  return read_pcm_range(path, hz, frames, 0, frames);
+}
+
+// Polyphase version of the existing 96-tap sinc. Integer phase accounting
+// avoids re-evaluating trig for every output sample. Block starts are on whole
+// seconds; overlapping context keeps edge padding outside the accepted seam.
+Samples resample_extended(const Samples& in, int hz) {
+  require(!in.empty() && hz >= 8000 && hz <= 96000, "invalid rate");
+  if (hz == rate) return in;
+  const auto divisor = std::gcd(hz, rate);
+  const auto phase_count = rate / divisor;
+  std::vector<std::array<double, 96>> weights(phase_count);
+  const double cutoff = std::min(1.0, double(rate) / hz) * .94;
+  for (int p = 0; p < phase_count; ++p) {
+    double frac = double(p) / phase_count;
+    for (int t = -47; t <= 48; ++t) {
+      double d = frac - t, x = cutoff * d;
+      double sinc = x == 0 ? 1 : std::sin(pi * x) / (pi * x);
+      weights[p][t + 47] = std::abs(d) > 48 ? 0 :
+          cutoff * sinc * (.5 + .5 * std::cos(pi * d / 48));
+    }
+  }
+  size_t n = std::llround(double(in.size()) * rate / hz);
+  require(n > 0 && n <= max_samples, "invalid resampled length");
+  Samples out(n);
+  for (size_t i = 0; i < n; ++i) {
+    uint64_t pos = uint64_t(i) * hz;
+    int64_t base = pos / rate;
+    auto& w = weights[(pos % rate) / divisor];
+    double sum = 0, norm = 0;
+    for (int t = -47; t <= 48; ++t) {
+      int64_t k = base + t;
+      if (k < 0 || k >= int64_t(in.size())) continue;
+      sum += in[k] * w[t + 47]; norm += w[t + 47];
+    }
+    require(std::isfinite(sum) && std::abs(norm) > 1e-12, "invalid resampler");
+    out[i] = float(sum / norm);
+  }
+  return out;
+}
+
+bool duplicate_channels(const fs::path& a, const fs::path& b, int hz, size_t frames) {
+  double aa = 0, bb = 0, dd = 0;
+  // Check stereo identity across the full recording without loading either track.
+  for (size_t offset = 0; offset < frames;) {
+    size_t count = std::min(frames - offset, size_t(hz) * 4);
+    auto x = read_pcm_range(a, hz, frames, offset, count);
+    auto y = read_pcm_range(b, hz, frames, offset, count);
+    for (size_t i = 0; i < count; ++i) {
+      double p = x[i], q = y[i];
+      aa += p * p; bb += q * q; dd += (p - q) * (p - q);
+    }
+    offset += count;
+  }
+  double level = std::max(std::sqrt(aa / frames), std::sqrt(bb / frames));
+  return level > 0 && std::sqrt(dd / frames) / level < .08;
+}
+
+std::vector<Word> extended_words(const fs::path& path, int hz, size_t frames,
+                                 Engine& engine, Clock::time_point deadline) {
+  std::vector<Word> all;
+  int prev_end = 0;
+  const uint64_t core_size = uint64_t(hz) * block_seconds;
+  const uint64_t context_size = uint64_t(hz) * block_context;
+  for (uint64_t core = 0; core < frames; core += core_size) {
+    require(Clock::now() < deadline, "extended inference deadline");
+    uint64_t start = core > context_size ? core - context_size : 0;
+    uint64_t end = std::min<uint64_t>(frames, core + core_size + context_size);
+    auto audio = resample_extended(read_pcm_range(path, hz, frames, start, end-start), hz);
+    auto words = engine.words(audio);
+    require(Clock::now() < deadline, "extended inference deadline");
+    double offset_s = double(start) / hz;
+    for (auto& w : words) { w.start += offset_s; w.end += offset_s; }
+    int start_at = std::llround(double(start) * rate / hz);
+    int end_at = std::llround(double(end) * rate / hz);
+    int seam = std::llround(double(core) * rate / hz);
+    // If an entire context is silent on one side, there are no duplicate words
+    // to match. Only append directly across an actual non-overlapping gap.
+    if (!all.empty() && !words.empty() &&
+        (all.back().end <= double(start_at)/rate ||
+         words.front().start >= double(prev_end)/rate ||
+         (all.back().end <= double(seam)/rate - .5 &&
+          words.front().start >= double(seam)/rate + .5))) {
+      require(words.front().start >= all.back().end - .002, "overlapping windows");
+      all.insert(all.end(), words.begin(), words.end());
+    } else if (!words.empty()) {
+      join(all, words, seam, prev_end, start_at);
+    } else if (!all.empty()) {
+      require(all.back().end <= double(seam)/rate + .5, "unreconciled silent window");
+    }
+    require(all.size() <= 100000, "word limit");
+    prev_end = end_at;
+  }
+  return all;
+}
+
+json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) {
   require(!fs::is_symlink(src) && fs::is_regular_file(src) &&
-              fs::file_size(src) > 0 && fs::file_size(src) <= max_upload,
+              fs::file_size(src) > 0 && fs::file_size(src) <= limits.upload,
           "invalid recording");
-  Temp out;
+  auto deadline = Clock::now() + std::chrono::seconds(limits.extended ? 5100 : 900);
+  if (limits.extended)
+    require(fs::space(limits.scratch).available >= limits.pcm + 128ULL * 1024 * 1024,
+            "insufficient private spool space");
+  Temp out(limits.scratch);
   auto meta = json::parse(child(
       {"/usr/local/bin/replaycue-audio-decode", src.string(), out.path.string(),
-       "--max-seconds", "600", "--max-pcm-bytes", "125829120"},
-      180));
+       "--max-seconds", std::to_string(limits.seconds), "--max-pcm-bytes", std::to_string(limits.pcm)},
+      limits.extended ? 600 : 180));
   require(meta.is_object() && meta.size() == 3 &&
               meta.at("sample_rate").is_number_unsigned() &&
               meta.at("channels").is_number_unsigned() &&
@@ -215,13 +340,19 @@ json transcribe(const fs::path& src, Engine& engine) {
        n = meta.at("channels").get<uint64_t>(),
        frames = meta.at("frames").get<uint64_t>();
   require(hz >= 8000 && hz <= 96000 && (n == 1 || n == 2) && frames > 0 &&
-              frames <= hz * 600 && frames * n * 2 <= max_pcm,
+              frames <= hz * limits.seconds && frames * n * 2 <= limits.pcm,
           "invalid decoder bounds");
+  auto channel_path = [&](size_t i) {
+    return out.path / ("channel-" + std::to_string(i + 1) + ".wav");
+  };
   std::vector<Samples> channels;
-  for (size_t i = 0; i < n; i++)
-    channels.push_back(read_pcm(
-        out.path / ("channel-" + std::to_string(i + 1) + ".wav"), hz, frames));
-  if (n == 2) {
+  if (!limits.extended) {
+    for (size_t i = 0; i < n; i++)
+      channels.push_back(read_pcm(channel_path(i), hz, frames));
+  }
+  if (n == 2 && limits.extended) {
+    require(!duplicate_channels(channel_path(0), channel_path(1), hz, frames), "near-duplicate stereo");
+  } else if (n == 2) {
     double a = 0, b = 0, d = 0;
     for (size_t i = 0; i < frames; i++) {
       double x = channels[0][i], y = channels[1][i];
@@ -238,9 +369,14 @@ json transcribe(const fs::path& src, Engine& engine) {
   std::vector<Word> words;
   double duration = double(frames) / hz;
   for (size_t i = 0; i < n; i++) {
-    auto audio = resample(channels[i], hz);
-    Samples().swap(channels[i]);
-    auto w = engine.words(audio);
+    std::vector<Word> w;
+    if (limits.extended) {
+      w = extended_words(channel_path(i), hz, frames, engine, deadline);
+    } else {
+      auto audio = resample(channels[i], hz);
+      Samples().swap(channels[i]);
+      w = engine.words(audio);
+    }
     for (auto& word : w) {
       require(word.start >= 0 && word.start <= word.end &&
                   word.end <= duration + .002 && word.start <= duration,
@@ -299,13 +435,13 @@ void write_exact(int fd, const void* ptr, size_t len,
     len -= n;
   }
 }
-void handle(int fd, Engine& engine) {
+void handle(int fd, Engine& engine, const Limits& limits) {
   json result = {{"version", 1}, {"error", "unavailable"}};
   try {
-    auto deadline = Clock::now() + std::chrono::seconds(60);
+    auto deadline = Clock::now() + std::chrono::seconds(limits.extended ? 180 : 60);
     std::array<unsigned char, 20> h{};
     read_exact(fd, h.data(), h.size(), deadline);
-    require(memcmp(h.data(), "RCASR001", 8) == 0, "invalid header");
+    require(memcmp(h.data(), limits.extended ? "RCASR002" : "RCASR001", 8) == 0, "invalid header");
     static const std::map<std::string, std::string> formats{
         {"WAV ", ".wav"}, {"MP3 ", ".mp3"},  {"M4A ", ".m4a"},
         {"OGG ", ".ogg"}, {"FLAC", ".flac"}, {"WEBM", ".webm"},
@@ -315,8 +451,11 @@ void handle(int fd, Engine& engine) {
     require(fmt != formats.end(), "unknown format");
     uint64_t size = 0;
     for (int i = 12; i < 20; i++) size = (size << 8) | h[i];
-    require(size > 0 && size <= max_upload, "upload exceeds limit");
-    Temp temp;
+    require(size > 0 && size <= limits.upload, "upload exceeds limit");
+    if (limits.extended)
+      require(fs::space(limits.scratch).available >= size + limits.pcm + 128ULL * 1024 * 1024,
+              "insufficient private spool space");
+    Temp temp(limits.scratch);
     auto source = temp.path / ("recording" + fmt->second);
     std::ofstream file(source, std::ios::binary);
     require(bool(file), "upload destination");
@@ -333,7 +472,7 @@ void handle(int fd, Engine& engine) {
     wait_io(fd, POLLIN, deadline);
     char extra;
     require(recv(fd, &extra, 1, MSG_DONTWAIT) == 0, "trailing upload bytes");
-    result = transcribe(source, engine);
+    result = transcribe(source, engine, limits);
   } catch (const NoSpeech&) {
     result = {{"version", 1}, {"error", "no_speech"}};
   } catch (const Invalid&) {
@@ -354,7 +493,7 @@ void handle(int fd, Engine& engine) {
 }
 volatile sig_atomic_t stop = 0;
 void on_signal(int) { stop = 1; }
-void serve(const std::string& path, Engine& engine) {
+void serve(const std::string& path, Engine& engine, const Limits& limits) {
   require(!path.empty() && path.size() <= 100 && path[0] == '/',
           "invalid socket path");
   auto parent = fs::path(path).parent_path();
@@ -398,27 +537,30 @@ void serve(const std::string& path, Engine& engine) {
     Fd conn(accept4(server.fd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK));
     if (conn.fd < 0 && (errno == EAGAIN || errno == EINTR)) continue;
     require(conn.fd >= 0, "accept");
-    handle(conn.fd, engine);
+    handle(conn.fd, engine, limits);
   }
 }
 }  // namespace rc
 int main(int argc, char** argv) {
   try {
-    if (argc != 5 && argc != 7)
-      throw std::runtime_error("native-asr (--source|--socket) PATH MODEL VAD [MODEL_KIND LANGUAGE]");
+    if (argc != 5 && argc != 7 && argc != 8)
+      throw std::runtime_error("native-asr (--source|--socket) PATH MODEL VAD [MODEL_KIND LANGUAGE] or (--source-long|--socket-long) PATH MODEL VAD MODEL_KIND LANGUAGE PRIVATE_SPOOL");
     umask(0077);
-    std::string kind = argc == 7 ? argv[5] : "english";
-    std::string lang = argc == 7 ? argv[6] : "en";
+    std::string kind = argc >= 7 ? argv[5] : "english";
+    std::string lang = argc >= 7 ? argv[6] : "en";
     rc::require((lang == "hi" || lang == "en" || lang == "auto") &&
                     (kind != "english" || lang == "en"),
                 "unsupported language");
     rc::verify_models(argv[3], argv[4], kind);
     rc::Engine engine(argv[3], argv[4], kind != "english", lang);
     std::string mode = argv[1];
-    if (mode == "--source")
-      std::cout << rc::transcribe(argv[2], engine).dump() << "\n";
-    else if (mode == "--socket")
-      rc::serve(argv[2], engine);
+    const bool extended = mode == "--source-long" || mode == "--socket-long";
+    rc::require(extended == (argc == 8), "extended mode requires explicit dedicated spool");
+    rc::Limits limits = extended ? rc::extended_limits(argv[7]) : rc::Limits{};
+    if (mode == "--source" || mode == "--source-long")
+      std::cout << rc::transcribe(argv[2], engine, limits).dump() << "\n";
+    else if (mode == "--socket" || mode == "--socket-long")
+      rc::serve(argv[2], engine, limits);
     else
       throw std::runtime_error("unknown mode");
     return 0;

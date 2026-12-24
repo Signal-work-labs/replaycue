@@ -32,9 +32,20 @@ and rejection of 600 seconds of silence. A 550-second repeated public speech str
 general transcription quality or of release security over time.
 
 The existing product accepts 500 MiB uploads, including long Zoom/Meet
-recordings. The new protocol accepts only 64 MiB and 600 seconds, with a
-120 MiB decoded PCM bound. A 500 MiB upload or longer recording is not an
-equivalent workload. Optional mono diarization is unsupported. The tested
+recordings. The short RCASR001 protocol accepts only 64 MiB and 600 seconds, with a
+120 MiB decoded PCM bound. The explicit native_ct2_long qualification path
+(RCASR002) accepts up to 500 MiB / 7200 seconds / 1 GiB decoded PCM with
+a private empty disk-backed directory. It reads at most 240 seconds plus
+8 seconds of context on either side, uses phase-cached sinc resampling and
+two-word timestamp seam reconciliation, and checks stereo duplicate identity
+without loading entire channels. It fails closed if time, size, space, seam
+or format constraints are exceeded. It does not change the release default.
+CI additionally exercises 660 seconds of repeated spoken material, a
+990-second upload above the original 64 MiB limit and a sparse exact 500 MiB
+upload with real speech at both ends. The two-hour and decoded PCM cap
+still do not cover the full legacy maximum high-rate/long compressed media.
+A production rollout must add a validated spool quota/cleanup policy,
+long-running job claim renewal and further representative content tests. Optional mono diarization is unsupported. The tested
 native multilingual-small model was 66% WER on five Hindi/Hinglish clips;
 automatic language detection accepted only two of five. The current default
 provider is multilingual small, not tiny.en. Legacy users can select additional
@@ -88,3 +99,15 @@ The existing CI / docker-build still builds and scans the current release
 Dockerfile at high/critical; the native qualification remains separate,
 with its stricter medium-or-higher scan. No settings, gate names, thresholds,
 suppression lists or main deployment configuration have been relaxed.
+
+### Opt-in long protocol
+
+    bash scripts/test-native-long.sh NATIVE_SHA256 APP_SHA256 ASSETS
+    # Add --full-limit on a host with sufficient private Docker disk capacity.
+
+The short and extended services use distinct request magic values and the
+same validated response schema. The app's legacy provider and release compose
+remain unchanged; no automatic fallback. A fresh 0700 spool volume is required
+and a 128 MiB free-space reserve is enforced in addition to the upload and
+decoded bounds. The local/CI test cleans its own fresh volumes; a production
+crash/restart policy is still required before enabling the long service.

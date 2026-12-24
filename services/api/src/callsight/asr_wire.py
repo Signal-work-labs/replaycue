@@ -7,6 +7,7 @@ import struct
 import time
 
 MAGIC = b"RCASR001"
+LONG_MAGIC = b"RCASR002"
 HEADER = struct.Struct(">8s4sQ")
 LENGTH = struct.Struct(">I")
 FORMATS = {b"WAV ": ".wav", b"MP3 ": ".mp3", b"M4A ": ".m4a", b"OGG ": ".ogg",
@@ -14,6 +15,8 @@ FORMATS = {b"WAV ": ".wav", b"MP3 ": ".mp3", b"M4A ": ".m4a", b"OGG ": ".ogg",
 MAX_UPLOAD = 64 * 1024 * 1024
 MAX_RESPONSE = 16 * 1024 * 1024
 MAX_DURATION = 600
+LONG_MAX_UPLOAD = 500 * 1024 * 1024
+LONG_MAX_DURATION = 7200
 MAX_WORDS = 100_000
 BLOCK = 64 * 1024
 ERRORS = {"invalid_recording", "no_speech", "unavailable"}
@@ -78,7 +81,7 @@ def receive_json(sock, deadline):
     return json.loads(data, object_pairs_hook=unique_pairs, parse_constant=reject_constant)
 
 
-def validate_result(payload):
+def validate_result(payload, *, max_duration=MAX_DURATION):
     """Validate evidence before handing it to the existing analysis pipeline."""
     if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] != 1:
         raise ValueError("invalid ASR response version")
@@ -91,7 +94,7 @@ def validate_result(payload):
     if set(payload) != {"version", "duration_seconds", "stereo", "words"}:
         raise ValueError("invalid ASR response shape")
     duration, stereo, words = payload["duration_seconds"], payload["stereo"], payload["words"]
-    if type(duration) not in (int, float) or not 0 < duration <= MAX_DURATION:
+    if type(duration) not in (int, float) or not 0 < duration <= max_duration:
         raise ValueError("invalid ASR duration")
     if type(stereo) is not bool or not isinstance(words, list) or not 0 < len(words) <= MAX_WORDS:
         raise ValueError("invalid ASR channels or word count")

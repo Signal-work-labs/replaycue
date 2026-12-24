@@ -99,6 +99,20 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(renamed.duration_s, 170)
         self.assertEqual(rep,"Anonymized")
 
+    def test_long_protocol_is_explicit_and_short_limits_are_unchanged(self):
+        long = create_worker_asr(Settings(asr_provider="native_ct2_long", direct_ct2_socket="/tmp/asr.sock"))
+        self.assertEqual(long._magic, b"RCASR002")
+        self.assertEqual(long._max_upload, 500 * 1024 * 1024)
+        self.assertEqual(long._max_duration, 7200)
+        self.assertLess(long._deadline_s, 7200)
+        with self.assertRaises(ValueError):
+            wire.validate_result({**RESPONSE, "duration_seconds": 660})
+        wire.validate_result({**RESPONSE, "duration_seconds": 660}, max_duration=wire.LONG_MAX_DURATION)
+        with self.assertRaises(ValueError):
+            wire.validate_result({**RESPONSE, "duration_seconds": 7201}, max_duration=wire.LONG_MAX_DURATION)
+        with self.assertRaisesRegex(ValueError, "diarization"):
+            create_worker_asr(Settings(asr_provider="native_ct2_long", direct_ct2_socket="/tmp/asr.sock", diarization="pyannote"))
+
     def test_connection_failure_does_not_fall_back(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             recording=Path(temp)/"x.wav"

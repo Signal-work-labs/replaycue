@@ -7,6 +7,7 @@ on:
       - "experiments/ffmpeg-free-asr/decoder/**"
       - "services/api/**"
       - "scripts/test-isolated-asr.sh"
+      - "scripts/test-native-long.sh"
       - "scripts/qualify-native-release.sh"
       - "scripts/native_release*.py"
       - "docker-compose.native-candidate.yml"
@@ -17,7 +18,7 @@ permissions:
 jobs:
   native-english-sidecar:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -73,6 +74,8 @@ jobs:
         run: docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -f services/api/Dockerfile.app-only -t replaycue-app-only-experiment .
       - name: Native queue worker, wire framing, parity and 600s limit
         run: bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" replaycue-ct2-experiment
+      - name: Extended native V2 long recording qualification
+        run: bash scripts/test-native-long.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" --full-limit
       - name: Verify exact release candidate image identities and migrations
         run: |
           app="$(docker image inspect replaycue-app-only-experiment --format '{{.Id}}')"

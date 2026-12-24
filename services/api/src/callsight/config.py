@@ -49,7 +49,7 @@ class Settings:
     hf_token: str = ""
     retention_days: int = 0  # delete calls (and recordings) older than this; 0 = keep forever
     analyzers: tuple[str, ...] = ()  # empty = pipeline.DEFAULT_ANALYZERS (or DEFAULT_LLM_ANALYZERS with an LLM)
-    asr_provider: str = "whisper"  # direct_ct2 is isolated and experimental
+    asr_provider: str = "whisper"  # isolated direct_ct2/native_ct2_long require explicit opt-in
     direct_ct2_socket: str = ""
     whisper_model: str = "small"  # faster-whisper size: tiny, base, small, medium, large-v3
     embed_model: str = ""  # Ollama embedding model for semantic search, e.g. mxbai-embed-large; empty = off
