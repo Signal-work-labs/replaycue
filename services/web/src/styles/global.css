@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --bg: #f4f6fa;
   --bg-deep: #f1f4f9;
   --panel: #fff;
@@ -41,6 +41,47 @@
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 
   accent-color: var(--accent);
+}
+
+/* Follows the system setting. Same roles as above; status colours are lighter so they read on dark panels. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1322;
+    --bg-deep: #0b111e;
+    --panel: #141c2e;
+    --panel-alt: #182134;
+    --raised: #1e2940;
+    --raised-hi: #26334d;
+    --text: #e6ebf5;
+    --muted: #a6b2c6;
+    --subtle: #98a5ba;
+    --line: #263248;
+    --line-strong: #3a4966;
+
+    --accent: #8aa5ff;
+    --accent-light: #a3b8ff;
+    --on-accent: #0d1322;
+    --accent-soft: #1a2547;
+
+    --high: #ff929d;
+    --high-soft: #3a1820;
+    --medium: #f0b46a;
+    --medium-soft: #36260f;
+    --low: #72d4a4;
+    --low-soft: #12301f;
+    --info: #a3b8ff;
+    --info-soft: #1a2547;
+
+    --mark: #263866;
+    --spk-a: #f0a964;
+    --spk-b: #f286b3;
+    --bar: #8aa5ff;
+    --bar-rose: #f286b3;
+    --bar-amber: #f0a964;
+    --grid: #222d42;
+
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  }
 }
 
 * {
@@ -2407,3 +2448,10 @@ dialog.confirm-dialog .dialog-actions {
 
 .coaching-queue-filter { display: grid; gap: .375rem; margin: 0 0 1rem; max-width: 17rem; }
 .coaching-queue-filter select { width: 100%; min-height: 2.75rem; }
+
+/* Dark overrides for rules above that use fixed light colours; kept last so they win. */
+@media (prefers-color-scheme: dark) {
+  .success { border-color: #2c5a40; background: var(--low-soft); color: var(--low); }
+  .seg-ctl button[aria-pressed="true"],
+  .tabs .tab[aria-selected="true"] { background: var(--raised-hi); color: var(--text); }
+}
