@@ -99,15 +99,28 @@ docker run -d --name "$name" --network none --read-only --cap-drop ALL \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m \
   -v "$socket:/socket" -v "$spool:/spool" -v "$assets:/fixtures:ro" \
   "$native" /usr/local/bin/native-asr --socket-full /socket/asr.sock /fixtures/model /fixtures/vad.onnx english en /spool >/dev/null
-for try in $(seq 1 120); do
-  if docker exec "$name" test -S /socket/asr.sock; then break; fi
-  if [ "$(docker inspect "$name" --format '{{.State.Running}}')" != true ]; then docker logs "$name"; exit 1; fi
-  sleep 1
-done
-docker exec "$name" test -S /socket/asr.sock
-docker exec "$name" sh -ec 'test -z "$(ls -A /spool)"'
-docker logs "$name" 2>&1 | grep -q 'Reclaimed abandoned native socket'
-docker logs "$name" 2>&1 | grep -q 'Reclaimed abandoned private native spool directories: 1'
+# A stale pathname is not readiness. Wait for this container's kernel
+# AF_UNIX listener (SO_ACCEPTCON) and completed spool reclamation.
+native_ready() {
+  docker exec "$name" sh -ec 'test -S /socket/asr.sock && test -z "$(ls -A /spool)"' &&
+    docker exec "$name" awk '$4 == "00010000" && $5 == "0001" && $6 == "01" && $8 == "/socket/asr.sock" {found=1} END {exit !found}' /proc/net/unix
+}
+wait_for_native() {
+  for try in $(seq 1 120); do
+    if native_ready; then return 0; fi
+    if [ "$(docker inspect "$name" --format '{{.State.Running}}')" != true ]; then
+      docker logs "$name"; return 1
+    fi
+    sleep 1
+  done
+  echo "Native listener or private spool not ready" >&2
+  return 1
+}
+wait_for_native
+recovery_logs="$(docker logs "$name" 2>&1)"
+grep -q 'Reclaimed abandoned native socket' <<<"$recovery_logs"
+grep -q 'Reclaimed abandoned private native spool directories: 1' <<<"$recovery_logs"
+echo "V3 stale socket and known spool recovered; unknown entry preserved"
 # A second process may not clear any files while the first owns its directory.
 if docker run --rm --network none --read-only --cap-drop ALL \
  --security-opt no-new-privileges --memory 2g --cpus 2 \
@@ -121,23 +134,21 @@ docker run -d --name "$name-partial" --network none --read-only --group-add 6553
  --security-opt no-new-privileges -v "$socket:/socket:ro" "$app" python -c '
 import socket,struct,time
 s=socket.socket(socket.AF_UNIX);s.connect("/socket/asr.sock")
-s.sendall(struct.pack(">8s4sQ",b"RCASR003",b"FLAC",50000000)+b"fLaC")
+s.sendall(struct.pack(">8s4sQ",b"RCASR003",b"FLAC",50000000)+b"fLaC"+bytes(65536-4))
 time.sleep(120)
 ' >/dev/null
 for try in $(seq 1 30); do
- if docker exec "$name" sh -ec 'test -n "$(ls -A /spool)"'; then break; fi
+ if docker exec "$name" sh -ec 'for file in /spool/rc-native-*/recording.flac; do test -s "$file" && exit 0; done; exit 1'; then break; fi
  sleep 1
 done
-docker exec "$name" sh -ec 'test -n "$(ls -A /spool)"'
+docker exec "$name" sh -ec 'for file in /spool/rc-native-*/recording.flac; do test -s "$file" && exit 0; done; exit 1'
 docker kill --signal KILL "$name" >/dev/null
 docker rm -f "$name-partial" >/dev/null
 docker start "$name" >/dev/null
-for try in $(seq 1 120); do
-  if docker exec "$name" sh -ec 'test -S /socket/asr.sock && test -z "$(ls -A /spool)"'; then break; fi
-  if [ "$(docker inspect "$name" --format '{{.State.Running}}')" != true ]; then docker logs "$name"; exit 1; fi
-  sleep 1
-done
-docker exec "$name" sh -ec 'test -S /socket/asr.sock && test -z "$(ls -A /spool)"'
+wait_for_native
+recovery_logs="$(docker logs "$name" 2>&1)"
+test "$(grep -c 'Reclaimed abandoned native socket' <<<"$recovery_logs")" -eq 2
+test "$(grep -c 'Reclaimed abandoned private native spool directories: 1' <<<"$recovery_logs")" -eq 2
 echo "V3 abandoned socket/spool recovery and exclusive lock verified"
 docker run --rm -i --network none --read-only --group-add 65532 --cap-drop ALL \
   --security-opt no-new-privileges --memory 256m --pids-limit 128 \
