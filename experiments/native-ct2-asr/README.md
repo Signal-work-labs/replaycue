@@ -131,3 +131,25 @@ docker run --rm --network none --read-only --cap-drop ALL \
 
 Use `auto` instead of `hi` for detection. The model verifier compares
 the immutable SHA-256 of all four model files and the VAD before loading.
+
+### RCASR004 anonymous speaker separation (qualification only)
+
+The separately built V4 image derives from the exact V3 native image, adds the
+pinned Sherpa-ONNX 2.0.4 C API and its separate ONNX Runtime library, and runs
+speaker segmentation and WeSpeaker embeddings out of process. It does not
+replace the production Compose command. The helper uses 120-second core
+windows with 8 seconds of context; it reads only bounded normalized PCM,
+retains at most 16 in-recording speaker vectors, and never persists or returns
+embeddings. Ambiguous global matches and overlapping/uncovered word evidence
+are labeled Unknown speaker rather than guessed. Explicit distinct stereo
+channels retain their channel identities. A V4 client requires response
+version 2; V1–V3 remain unchanged.
+
+The controlled public recording verifies repeated voices across 12-second
+windows and the real V4 worker test exercises alternating voices across a
+120-second boundary, with an actual upload, Postgres/MinIO, report and playback.
+The strict medium-or-higher scan on the derivative remains mandatory. These
+tests are not a representative diarization error rate, overlap transcription
+benchmark, long continuous speech benchmark, or complete embedded dependency
+SBOM. The image remains research-only until those and deployment, language
+quality, reproducible vendor-component provenance and resource limits qualify.

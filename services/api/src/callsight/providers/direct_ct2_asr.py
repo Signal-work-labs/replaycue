@@ -8,7 +8,7 @@ import stat
 import time
 
 from .. import asr_wire as wire
-from ..models import Transcript
+from ..models import Segment, Transcript
 from ..registry import register
 from .whisper_asr import merge_channels, split_on_pauses
 
@@ -20,10 +20,11 @@ class DirectCT2ASR:
     _max_upload = wire.MAX_UPLOAD
     _max_duration = wire.MAX_DURATION
     _deadline_s = 900
+    _diarized = False
 
     def __init__(self, *, socket_path: str, diarization: str = "", **_: object):
-        if diarization:
-            raise ValueError("isolated ASR does not support mono diarization")
+        if diarization != ("sherpa" if self._diarized else ""):
+            raise ValueError("isolated ASR diarization mode does not match provider")
         if not os.path.isabs(socket_path) or len(os.fsencode(socket_path)) > 100:
             raise ValueError("isolated ASR requires a configured absolute Unix socket path")
         self.socket_path = socket_path
@@ -60,7 +61,22 @@ class DirectCT2ASR:
                     result = wire.receive_json(conn, deadline)
             except OSError as exc:
                 raise RuntimeError("isolated ASR connection failed") from exc
-        stereo, words = wire.validate_result(result, max_duration=self._max_duration)
+        stereo, words = wire.validate_result(result, max_duration=self._max_duration, diarization=self._diarized)
+        if self._diarized and not stereo:
+            # Preserve changes of anonymous speaker even across very short
+            # pauses. Unknown words remain in the transcript, not reassigned.
+            turns = []
+            last_end = None
+            for w in words:
+                if (not turns or turns[-1][1] != w["speaker"] or w["start"] - last_end >= 1.0
+                        or w["start"] - turns[-1][0] >= 20.0):
+                    turns.append((w["start"], w["speaker"], []))
+                turns[-1][2].append(w["word"])
+                last_end = w["end"]
+            segments = [Segment(i, round(start, 2), speaker, "".join(parts).strip())
+                        for i, (start, speaker, parts) in enumerate(turns)]
+            return Transcript(call_id=call_id, segments=segments, stereo=False,
+                              media_duration_s=float(result["duration_seconds"]))
         channels = {"Speaker 1": [], "Speaker 2": []}
         for w in words:
             channels[w["speaker"]].append((w["start"], w["end"], w["word"]))
@@ -91,3 +107,11 @@ class NativeFullASR(DirectCT2ASR):
     _max_upload = wire.LONG_MAX_UPLOAD
     _max_duration = wire.FULL_MAX_DURATION
     _deadline_s = 6 * 3600
+
+
+@register("asr", "native_ct2_diarized")
+class NativeDiarizedASR(NativeFullASR):
+    """Explicit RCASR004 qualification only; never downgrade to V3."""
+    name = "native_ct2_diarized"
+    _magic = wire.DIARIZED_MAGIC
+    _diarized = True

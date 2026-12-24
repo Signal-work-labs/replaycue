@@ -9,6 +9,7 @@ import time
 MAGIC = b"RCASR001"
 LONG_MAGIC = b"RCASR002"
 FULL_MAGIC = b"RCASR003"
+DIARIZED_MAGIC = b"RCASR004"
 HEADER = struct.Struct(">8s4sQ")
 LENGTH = struct.Struct(">I")
 FORMATS = {b"WAV ": ".wav", b"MP3 ": ".mp3", b"M4A ": ".m4a", b"OGG ": ".ogg",
@@ -83,9 +84,9 @@ def receive_json(sock, deadline):
     return json.loads(data, object_pairs_hook=unique_pairs, parse_constant=reject_constant)
 
 
-def validate_result(payload, *, max_duration=MAX_DURATION):
+def validate_result(payload, *, max_duration=MAX_DURATION, diarization=False):
     """Validate evidence before handing it to the existing analysis pipeline."""
-    if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] != 1:
+    if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] not in (1, 2):
         raise ValueError("invalid ASR response version")
     if set(payload) == {"version", "error"} and isinstance(payload["error"], str) and payload["error"] in ERRORS:
         if payload["error"] == "no_speech":
@@ -93,7 +94,7 @@ def validate_result(payload, *, max_duration=MAX_DURATION):
         if payload["error"] == "invalid_recording":
             raise ValueError("recording rejected by isolated ASR")
         raise RuntimeError("isolated ASR unavailable")
-    if set(payload) != {"version", "duration_seconds", "stereo", "words"}:
+    if payload["version"] != (2 if diarization else 1) or set(payload) != {"version", "duration_seconds", "stereo", "words"}:
         raise ValueError("invalid ASR response shape")
     duration, stereo, words = payload["duration_seconds"], payload["stereo"], payload["words"]
     if type(duration) not in (int, float) or not 0 < duration <= max_duration:
@@ -102,11 +103,12 @@ def validate_result(payload, *, max_duration=MAX_DURATION):
         raise ValueError("invalid ASR channels or word count")
     last = {}
     previous = None
+    allowed = ("Speaker 1", "Speaker 2") if stereo else (tuple(f"Speaker {n}" for n in range(1, 17)) + ("Unknown speaker",) if diarization else ("Speaker 1",))
     for w in words:
         if not isinstance(w, dict) or set(w) != {"speaker", "start", "end", "word"}:
             raise ValueError("invalid ASR word")
         speaker, start, end, text = w["speaker"], w["start"], w["end"], w["word"]
-        if speaker not in (("Speaker 1", "Speaker 2") if stereo else ("Speaker 1",)):
+        if speaker not in allowed:
             raise ValueError("invalid ASR speaker")
         if (type(start) not in (int, float) or type(end) not in (int, float) or
                 not 0 <= start <= end <= duration):

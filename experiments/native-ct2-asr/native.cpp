@@ -14,6 +14,7 @@
 #include <cstring>
 #include <iostream>
 #include <optional>
+#include <sstream>
 
 #include "engine.hpp"
 namespace rc {
@@ -33,6 +34,7 @@ struct Limits {
   std::string scratch = "/tmp";
   bool extended = false;
   bool normalized = false;
+  bool diarization = false;
 };
 Limits extended_limits(const std::string& scratch, bool full = false) {
   struct stat st{};
@@ -438,6 +440,48 @@ std::vector<Word> extended_words(const fs::path& path, int hz, size_t frames,
   return all;
 }
 
+// A distinct V4 contract is required for anonymous mono speaker labels.
+struct SpeakerSpan { double start, end; int label; };
+void diarize_words(std::vector<Word>& words, const fs::path& left,
+    const std::optional<fs::path>& right, double duration, Clock::time_point deadline) {
+  int seconds = std::chrono::duration_cast<std::chrono::seconds>(deadline-Clock::now()).count();
+  require(seconds > 0, "diarization deadline");
+  std::vector<std::string> args{"/opt/diarization/bin/replaycue-diarize",
+      "/fixtures/diarization-segmentation.onnx", "/fixtures/diarization-embedding.onnx",
+      left.string(), "120"};
+  if(right) args.push_back(right->string());
+  std::istringstream input(child(args, seconds, 8*1024*1024));
+  std::vector<SpeakerSpan> spans;
+  std::string line;
+  while(std::getline(input,line)) {
+    std::istringstream row(line); double a,b; int label; std::string extra;
+    require(bool(row >> a >> b >> label) && !(row >> extra), "invalid diarization row");
+    require(std::isfinite(a) && std::isfinite(b) && a >= 0 && a < b && b <= duration+.002 &&
+      label >= 0 && label <= 16 && spans.size()<100000, "invalid diarization span");
+    spans.push_back({a,std::min(b,duration),label});
+  }
+  require(input.eof() && !spans.empty(), "diarization output unavailable");
+  std::stable_sort(spans.begin(),spans.end(),[](auto a,auto b){return a.start<b.start;});
+  size_t next=0,known=0; std::vector<SpeakerSpan> active;
+  for(auto& w:words) {
+    active.erase(std::remove_if(active.begin(),active.end(),[&](auto s){return s.end<=w.start;}),active.end());
+    while(next<spans.size() && spans[next].start<w.end) {
+      if(spans[next].end>w.start)active.push_back(spans[next]);
+      ++next;
+    }
+    require(active.size()<=128,"excessive overlapping diarization spans");
+    std::array<double,17> overlap{};
+    for(auto s:active)overlap[s.label]+=std::max(0.,std::min(w.end,s.end)-std::max(w.start,s.start));
+    double length=w.end-w.start;
+    int best=1; for(int i=2;i<=16;++i)if(overlap[i]>overlap[best])best=i;
+    double other=0;for(int i=0;i<=16;++i)if(i!=best)other+=overlap[i];
+    // No nearest-speaker guess: crossed/overlapping or unsupported words are
+    // explicitly marked unknown. Never manufacture a second speaker.
+    w.speaker = length>0 && overlap[best]>=.65*length && other<=.20*length ? best : 0;
+    if(w.speaker)++known;
+  }
+  require(known>0,"no confidently aligned speaker evidence");
+}
 json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) {
   require(!fs::is_symlink(src) && fs::is_regular_file(src) &&
               fs::file_size(src) > 0 && fs::file_size(src) <= limits.upload,
@@ -536,9 +580,13 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
     require(words.size() <= 100000, "word limit");
   }
   if (words.empty()) throw NoSpeech();
+  if(limits.diarization && (n==1 || downmix))
+    diarize_words(words,channel_path(0),downmix ? std::optional<fs::path>(channel_path(1)) : std::nullopt,duration,deadline);
   std::stable_sort(
       words.begin(), words.end(), [](const Word& a, const Word& b) {
-        return std::tie(a.start, a.speaker) < std::tie(b.start, b.speaker);
+        if(a.start!=b.start)return a.start<b.start;
+        auto label=[](int speaker){return speaker?"Speaker "+std::to_string(speaker):std::string("Unknown speaker");};
+        return label(a.speaker)<label(b.speaker);
       });
   json rows = json::array();
   std::map<int, double> last;
@@ -550,12 +598,12 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
                 w.start >= last[w.speaker] - .002,
             "invalid word");
     last[w.speaker] = w.end;
-    rows.push_back({{"speaker", "Speaker " + std::to_string(w.speaker)},
+    rows.push_back({{"speaker", w.speaker ? "Speaker " + std::to_string(w.speaker) : "Unknown speaker"},
                     {"start", w.start},
                     {"end", w.end},
                     {"word", w.text}});
   }
-  return {{"version", 1},
+  return {{"version", limits.diarization ? 2 : 1},
           {"duration_seconds", duration},
           {"stereo", n == 2 && !downmix},
           {"words", rows}};
@@ -589,7 +637,7 @@ void handle(int fd, Engine& engine, const Limits& limits) {
     auto deadline = Clock::now() + std::chrono::seconds(limits.extended ? 180 : 60);
     std::array<unsigned char, 20> h{};
     read_exact(fd, h.data(), h.size(), deadline);
-    const char* magic = limits.normalized ? "RCASR003" : (limits.extended ? "RCASR002" : "RCASR001");
+    const char* magic = limits.diarization ? "RCASR004" : (limits.normalized ? "RCASR003" : (limits.extended ? "RCASR002" : "RCASR001"));
     require(memcmp(h.data(), magic, 8) == 0, "invalid header");
     static const std::map<std::string, std::string> formats{
         {"WAV ", ".wav"}, {"MP3 ", ".mp3"},  {"M4A ", ".m4a"},
@@ -693,7 +741,7 @@ void serve(const std::string& path, Engine& engine, const Limits& limits) {
 int main(int argc, char** argv) {
   try {
     if (argc != 5 && argc != 7 && argc != 8)
-      throw std::runtime_error("native-asr (--source|--socket) PATH MODEL VAD [MODEL_KIND LANGUAGE] or (--source-long|--socket-long|--source-full|--socket-full) PATH MODEL VAD MODEL_KIND LANGUAGE PRIVATE_SPOOL");
+      throw std::runtime_error("native-asr (--source|--socket) PATH MODEL VAD [MODEL_KIND LANGUAGE] or (--source-long|--socket-long|--source-full|--socket-full|--socket-diarized) PATH MODEL VAD MODEL_KIND LANGUAGE PRIVATE_SPOOL");
     umask(0077);
     std::string kind = argc >= 7 ? argv[5] : "english";
     std::string lang = argc >= 7 ? argv[6] : "en";
@@ -703,11 +751,12 @@ int main(int argc, char** argv) {
                 "unsupported language");
     rc::verify_models(argv[3], argv[4], kind);
     std::string mode = argv[1];
-    const bool full = mode == "--source-full" || mode == "--socket-full";
+    const bool diarization = mode == "--socket-diarized";
+    const bool full = mode == "--source-full" || mode == "--socket-full" || diarization;
     const bool extended = full || mode == "--source-long" || mode == "--socket-long";
     rc::require(extended == (argc == 8), "extended mode requires explicit dedicated spool");
     rc::Fd socket_guard, spool_guard;
-    if (full && mode == "--socket-full") {
+    if (full && (mode == "--socket-full" || diarization)) {
       rc::require(argv[7][0] == '/' && std::string(argv[7]) != "/tmp" &&
                       rc::fs::path(argv[7]) != rc::fs::path(argv[2]).parent_path(),
                   "invalid private spool mount");
@@ -717,10 +766,16 @@ int main(int argc, char** argv) {
       rc::reclaim_spool(argv[7], spool_guard.fd);
     }
     rc::Limits limits = extended ? rc::extended_limits(argv[7], full) : rc::Limits{};
+    if(diarization) {
+      rc::verify("/fixtures/diarization-segmentation.onnx","220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",32*1024*1024);
+      rc::verify("/fixtures/diarization-embedding.onnx","6928c40c3b5c695352998c261cb6f2250c4e52a991e324c0f63c2e10fe7c31f8",64*1024*1024);
+      rc::require(access("/opt/diarization/bin/replaycue-diarize",X_OK)==0,"diarization helper unavailable");
+      limits.diarization=true;
+    }
     rc::Engine engine(argv[3], argv[4], kind != "english", lang);
     if (mode == "--source" || mode == "--source-long" || mode == "--source-full")
       std::cout << rc::transcribe(argv[2], engine, limits).dump() << "\n";
-    else if (mode == "--socket" || mode == "--socket-long" || mode == "--socket-full")
+    else if (mode == "--socket" || mode == "--socket-long" || mode == "--socket-full" || diarization)
       rc::serve(argv[2], engine, limits);
     else
       throw std::runtime_error("unknown mode");

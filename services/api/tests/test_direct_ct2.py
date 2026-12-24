@@ -156,3 +156,53 @@ def test_full_provider_has_separate_protocol_and_duration_limit():
     assert full._magic == wire.FULL_MAGIC and full._magic not in (wire.MAGIC, wire.LONG_MAGIC)
     assert full._max_duration == 28800 and full._max_upload == 500*1024*1024
     assert full._deadline_s > 2*3600
+
+
+def test_diarization_protocol_rejects_downgrade_and_invalid_speakers():
+    import pytest
+    v4 = create_worker_asr(Settings(asr_provider="native_ct2_diarized",
+                                   direct_ct2_socket="/tmp/asr.sock", diarization="sherpa"))
+    assert v4._magic == b"RCASR004"
+    for provider,mode in (("native_ct2_full","sherpa"),("native_ct2_diarized",""),("native_ct2_diarized","pyannote")):
+        with pytest.raises(ValueError,match="diarization"):
+            create_worker_asr(Settings(asr_provider=provider,direct_ct2_socket="/tmp/asr.sock",diarization=mode))
+    r={**RESPONSE,"version":2,"stereo":False}
+    r["words"]=copy.deepcopy(RESPONSE["words"])
+    r["words"][1]["speaker"]="Speaker 16"
+    r["words"][2]["speaker"]="Unknown speaker"
+    assert wire.validate_result(r,diarization=True)[0] is False
+    with pytest.raises(ValueError):wire.validate_result(r)
+    with pytest.raises(ValueError):wire.validate_result(RESPONSE,diarization=True)
+    r["words"][1]["speaker"]="Speaker 17"
+    with pytest.raises(ValueError):wire.validate_result(r,diarization=True)
+    r["words"][1]["speaker"]="Speaker 16"
+    r["stereo"]=True
+    with pytest.raises(ValueError):wire.validate_result(r,diarization=True)
+
+
+def test_diarized_provider_keeps_short_speaker_changes_and_unknown_words():
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+        path=str(Path(temp)/"s")
+        recording=Path(temp)/"sample.wav";recording.write_bytes(b"fixture")
+        response={"version":2,"duration_seconds":10,"stereo":False,
+                  "words":[{"start":0.0,"end":.2,"speaker":"Speaker 1","word":" first"},
+                           {"start":.2,"end":.4,"speaker":"Speaker 2","word":" second"},
+                           {"start":.4,"end":.5,"speaker":"Speaker 1","word":" third"},
+                           {"start":.5,"end":.6,"speaker":"Unknown speaker","word":" uncertain"}]}
+        errors=[]
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
+            server.bind(path);server.listen(1);server.settimeout(5)
+            def serve():
+                try:
+                    with server.accept()[0] as conn:
+                        deadline=time.monotonic()+5
+                        assert wire.HEADER.unpack(wire.read_exact(conn,wire.HEADER.size,deadline))==(wire.DIARIZED_MAGIC,b"WAV ",7)
+                        assert wire.read_exact(conn,7,deadline)==b"fixture"
+                        wire.require_eof(conn,deadline);wire.send_json(conn,response,deadline)
+                except BaseException as exc:errors.append(exc)
+            t=threading.Thread(target=serve,daemon=True);t.start()
+            provider=create_worker_asr(Settings(asr_provider="native_ct2_diarized",direct_ct2_socket=path,diarization="sherpa"))
+            actual=provider.transcribe(str(recording),"synthetic");t.join(6)
+            assert not t.is_alive() and not errors
+            assert not actual.stereo and actual.duration_s==10
+            assert [(s.speaker,s.text) for s in actual.segments]==[("Speaker 1","first"),("Speaker 2","second"),("Speaker 1","third"),("Unknown speaker","uncertain")]

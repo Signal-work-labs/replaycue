@@ -9,6 +9,9 @@ on:
       - "scripts/test-isolated-asr.sh"
       - "scripts/test-native-full.sh"
       - "scripts/test-native-diarization-linux.sh"
+      - "scripts/test-native-diarized-worker.sh"
+      - "scripts/native_diarized_smoke.py"
+      - "docker-compose.native-diarization.yml"
       - "scripts/test-native-long.sh"
       - "scripts/qualify-native-release.sh"
       - "scripts/native_release*.py"
@@ -137,6 +140,18 @@ jobs:
               assert hashlib.sha256(dest.read_bytes()).hexdigest()==f["sha256"],name
           PYCODE
           python3 experiments/native-ct2-asr/fleurs-eval.py --image replaycue-native-pipeline:local --assets "$corpus" --model "$small" --vad "$assets/vad.onnx"
+      - name: V4 actual mono worker and cross-window continuity (not a release)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/ct2-assets"
+          bash experiments/native-ct2-asr/build-diarization-worker.sh replaycue-native-pipeline:local "$assets"
+          dir="$(mktemp -d)"
+          curl -fLSs --retry 3 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz -o "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          bash scripts/test-native-diarized-worker.sh replaycue-app-only-experiment replaycue-native-diarized:local "$assets" "$RUNNER_TEMP/multilingual-small" "$RUNNER_TEMP/fleurs" "$dir/grype"
   native-diarization-research:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
