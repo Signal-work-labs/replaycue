@@ -37,6 +37,7 @@ if mode == "native-worker":
                ("av", "faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "numpy"))
     assert create_worker_asr(Settings(asr_provider="direct_ct2", direct_ct2_socket="/socket/asr.sock")).name == "direct_ct2"
     assert create_worker_asr(Settings(asr_provider="native_ct2_long", direct_ct2_socket="/socket/asr.sock")).name == "native_ct2_long"
+    assert create_worker_asr(Settings(asr_provider="native_ct2_full", direct_ct2_socket="/socket/asr.sock")).name == "native_ct2_full"
 if mode == "worker":
     assert os.access(Path.home() / ".cache", os.W_OK), "cache directory is not writable"
     import faster_whisper

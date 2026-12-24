@@ -24,19 +24,22 @@ constexpr size_t max_upload = 64 * 1024 * 1024, max_pcm = 120 * 1024 * 1024,
 // The decoder's existing hard bounds are retained, not silently relaxed.
 constexpr uint64_t long_upload = 500ULL * 1024 * 1024,
                    long_pcm = 1024ULL * 1024 * 1024, long_seconds = 7200;
+constexpr uint64_t full_pcm = 2ULL * 1024 * 1024 * 1024, full_seconds = 8 * 3600;
+constexpr uint64_t spool_reserve = 128ULL * 1024 * 1024;
 constexpr int block_seconds = 240, block_context = 8;
 struct Limits {
   uint64_t upload = max_upload, pcm = max_pcm, seconds = 600;
   std::string scratch = "/tmp";
   bool extended = false;
+  bool normalized = false;
 };
-Limits extended_limits(const std::string& scratch) {
+Limits extended_limits(const std::string& scratch, bool full = false) {
   struct stat st{};
   require(!scratch.empty() && scratch.front() == '/' && scratch != "/tmp" &&
               !lstat(scratch.c_str(), &st) && S_ISDIR(st.st_mode) &&
               st.st_uid == geteuid() && !(st.st_mode & 0077) && fs::is_empty(scratch),
           "extended ASR requires a dedicated private disk spool");
-  return {long_upload, long_pcm, long_seconds, scratch, true};
+  return {long_upload, full ? full_pcm : long_pcm, full ? full_seconds : long_seconds, scratch, true, full};
 }
 struct Fd {
   int fd = -1;
@@ -342,16 +345,26 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
   require(!fs::is_symlink(src) && fs::is_regular_file(src) &&
               fs::file_size(src) > 0 && fs::file_size(src) <= limits.upload,
           "invalid recording");
-  auto deadline = Clock::now() + std::chrono::seconds(limits.extended ? 5100 : 900);
-  if (limits.extended)
-    require(fs::space(limits.scratch).available >= limits.pcm + 128ULL * 1024 * 1024,
-            "insufficient private spool space");
+  auto deadline = Clock::now() + std::chrono::seconds(limits.normalized ? 19800 : (limits.extended ? 5100 : 900));
+  uint64_t pcm_limit = limits.pcm;
+  if (limits.extended) {
+    auto available = fs::space(limits.scratch).available;
+    if (limits.normalized) {
+      // V3 reserves headroom and caps the normalized decoder output to
+      // actual available bytes. Insufficient space is a rejection, never
+      // a partial successful transcript.
+      require(available > spool_reserve + 1024*1024, "insufficient private spool space");
+      pcm_limit = std::min<uint64_t>(limits.pcm, available - spool_reserve);
+    } else require(available >= limits.pcm + spool_reserve,
+                   "insufficient private spool space");
+  }
   Temp out(limits.scratch);
-  auto meta = json::parse(child(
-      {"/usr/local/bin/replaycue-audio-decode", src.string(), out.path.string(),
-       "--max-seconds", std::to_string(limits.seconds), "--max-pcm-bytes", std::to_string(limits.pcm)},
-      limits.extended ? 600 : 180));
-  require(meta.is_object() && meta.size() == 3 &&
+  std::vector<std::string> decoder_args{
+      "/usr/local/bin/replaycue-audio-decode", src.string(), out.path.string(),
+      "--max-seconds", std::to_string(limits.seconds), "--max-pcm-bytes", std::to_string(pcm_limit)};
+  if (limits.normalized) decoder_args.push_back("--resample-16k");
+  auto meta = json::parse(child(decoder_args, limits.normalized ? 3600 : (limits.extended ? 600 : 180)));
+  require(meta.is_object() && meta.size() == (limits.normalized ? 5 : 3) &&
               meta.at("sample_rate").is_number_unsigned() &&
               meta.at("channels").is_number_unsigned() &&
               meta.at("frames").is_number_unsigned(),
@@ -360,8 +373,21 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
        n = meta.at("channels").get<uint64_t>(),
        frames = meta.at("frames").get<uint64_t>();
   require(hz >= 8000 && hz <= 96000 && (n == 1 || n == 2) && frames > 0 &&
-              frames <= hz * limits.seconds && frames * n * 2 <= limits.pcm,
+              frames <= hz * limits.seconds && frames * n * 2 <= pcm_limit,
           "invalid decoder bounds");
+  double duration = double(frames) / hz;
+  if (limits.normalized) {
+    require(meta.at("source_rate").is_number_unsigned() &&
+                meta.at("source_frames").is_number_unsigned() && hz == rate,
+            "invalid normalized decoder metadata");
+    auto source_rate = meta.at("source_rate").get<uint64_t>();
+    auto source_frames = meta.at("source_frames").get<uint64_t>();
+    require(source_rate >= 8000 && source_rate <= 96000 && source_frames > 0 &&
+                source_frames <= source_rate * limits.seconds &&
+                frames == (source_frames * rate + source_rate / 2) / source_rate,
+            "normalized frame count mismatch");
+    duration = double(source_frames) / source_rate;
+  }
   auto channel_path = [&](size_t i) {
     return out.path / ("channel-" + std::to_string(i + 1) + ".wav");
   };
@@ -392,7 +418,6 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
   // Release the source PCM after each channel; preserve explicit channel
   // identity.
   std::vector<Word> words;
-  double duration = double(frames) / hz;
   for (size_t i = 0; i < (downmix ? 1 : n); i++) {
     std::vector<Word> w;
     if (limits.extended) {
@@ -467,7 +492,8 @@ void handle(int fd, Engine& engine, const Limits& limits) {
     auto deadline = Clock::now() + std::chrono::seconds(limits.extended ? 180 : 60);
     std::array<unsigned char, 20> h{};
     read_exact(fd, h.data(), h.size(), deadline);
-    require(memcmp(h.data(), limits.extended ? "RCASR002" : "RCASR001", 8) == 0, "invalid header");
+    const char* magic = limits.normalized ? "RCASR003" : (limits.extended ? "RCASR002" : "RCASR001");
+    require(memcmp(h.data(), magic, 8) == 0, "invalid header");
     static const std::map<std::string, std::string> formats{
         {"WAV ", ".wav"}, {"MP3 ", ".mp3"},  {"M4A ", ".m4a"},
         {"OGG ", ".ogg"}, {"FLAC", ".flac"}, {"WEBM", ".webm"},
@@ -479,7 +505,7 @@ void handle(int fd, Engine& engine, const Limits& limits) {
     for (int i = 12; i < 20; i++) size = (size << 8) | h[i];
     require(size > 0 && size <= limits.upload, "upload exceeds limit");
     if (limits.extended)
-      require(fs::space(limits.scratch).available >= size + limits.pcm + 128ULL * 1024 * 1024,
+      require(fs::space(limits.scratch).available >= size + (limits.normalized ? 1024ULL*1024 : limits.pcm) + spool_reserve,
               "insufficient private spool space");
     Temp temp(limits.scratch);
     auto source = temp.path / ("recording" + fmt->second);
@@ -570,7 +596,7 @@ void serve(const std::string& path, Engine& engine, const Limits& limits) {
 int main(int argc, char** argv) {
   try {
     if (argc != 5 && argc != 7 && argc != 8)
-      throw std::runtime_error("native-asr (--source|--socket) PATH MODEL VAD [MODEL_KIND LANGUAGE] or (--source-long|--socket-long) PATH MODEL VAD MODEL_KIND LANGUAGE PRIVATE_SPOOL");
+      throw std::runtime_error("native-asr (--source|--socket) PATH MODEL VAD [MODEL_KIND LANGUAGE] or (--source-long|--socket-long|--source-full|--socket-full) PATH MODEL VAD MODEL_KIND LANGUAGE PRIVATE_SPOOL");
     umask(0077);
     std::string kind = argc >= 7 ? argv[5] : "english";
     std::string lang = argc >= 7 ? argv[6] : "en";
@@ -581,12 +607,13 @@ int main(int argc, char** argv) {
     rc::verify_models(argv[3], argv[4], kind);
     rc::Engine engine(argv[3], argv[4], kind != "english", lang);
     std::string mode = argv[1];
-    const bool extended = mode == "--source-long" || mode == "--socket-long";
+    const bool full = mode == "--source-full" || mode == "--socket-full";
+    const bool extended = full || mode == "--source-long" || mode == "--socket-long";
     rc::require(extended == (argc == 8), "extended mode requires explicit dedicated spool");
-    rc::Limits limits = extended ? rc::extended_limits(argv[7]) : rc::Limits{};
-    if (mode == "--source" || mode == "--source-long")
+    rc::Limits limits = extended ? rc::extended_limits(argv[7], full) : rc::Limits{};
+    if (mode == "--source" || mode == "--source-long" || mode == "--source-full")
       std::cout << rc::transcribe(argv[2], engine, limits).dump() << "\n";
-    else if (mode == "--socket" || mode == "--socket-long")
+    else if (mode == "--socket" || mode == "--socket-long" || mode == "--socket-full")
       rc::serve(argv[2], engine, limits);
     else
       throw std::runtime_error("unknown mode");

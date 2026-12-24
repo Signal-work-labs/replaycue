@@ -40,9 +40,9 @@ for role in ("native-asr","socket-init"):
  assert s[role]["image"]==native and s[role]["network_mode"]=="none" and s[role]["read_only"]
  assert not s[role].get("environment") and not s[role].get("ports")
 assert s["native-asr"]["user"]=="65532:65532"
-assert s["worker"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_long"
+assert s["worker"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_full"
 assert s["worker"]["environment"]["CALLSIGHT_DATABASE_URL"]=="postgresql://callsight:callsight-dev-only@db:5432/callsight"
-assert s["native-asr"]["command"][1]=="--socket-long"
+assert s["native-asr"]["command"][1]=="--socket-full"
 assert s["native-asr"]["command"][-1]=="/spool"
 assert [v["target"] for v in s["worker"]["volumes"]]==["/socket"]
 assert not s["proxy"].get("ports")

@@ -44,11 +44,10 @@ two-word timestamp seam reconciliation, and checks stereo identity in bounded
 quarter-second windows without loading entire channels. V2 averages genuinely
 duplicate channels into a single logical speaker, preserves distinct channels,
 and rejects ambiguous partial overlap. The original audio is retained unchanged. It fails closed if time, size, space, seam
-or format constraints are exceeded. The draft Compose selects this protocol explicitly; the running production stack is unchanged.
+or format constraints are exceeded. The earlier draft Compose selected this protocol explicitly; the current draft selects the separate V3 protocol below. The running production stack is unchanged.
 CI additionally exercises 660 seconds of repeated spoken material, a
 990-second upload above the original 64 MiB limit and a sparse exact 500 MiB
-upload with real speech at both ends. The two-hour and decoded PCM cap
-still do not cover the full legacy maximum high-rate/long compressed media.
+upload with real speech at both ends. The V2 two-hour and decoded PCM cap did not cover long compressed media. V3 implements bounded streaming normalization; its full high-rate 8-hour and exact 500 MiB tests must pass before release.
 A production rollout must add a validated spool quota/cleanup policy
 and further representative content tests. The new fenced claim heartbeat
 (migration 0028) preserves active multi-hour attempts; expiry/reclaim and
@@ -123,7 +122,7 @@ reference only; the old FFmpeg service is not in the candidate image.
 
 The short and extended services use distinct request magic values and the
 same validated response schema. The app retains its explicit legacy Python provider for non-container historical use;
-the draft release Compose uses V2. No automatic fallback. A fresh 0700 spool volume is required
+the draft release Compose uses V3. No automatic fallback. A fresh 0700 spool volume is required
 and a 128 MiB free-space reserve is enforced in addition to the upload and
 decoded bounds. The local/CI test cleans its own fresh volumes; a production
 crash/restart policy is still required before enabling the long service.
@@ -140,3 +139,24 @@ uncertain storage/DB commits are preserved for operator reconciliation.
 Migration 0028 is additive but changes the release fingerprint, so the old
 automatic exact-image rollback planner must refuse across it. Do not deploy
 the migration without the reviewed rollout/restore plan.
+
+### V3 high-rate / eight-hour candidate
+
+RCASR003 is independent of V1/RCASR002, with up to 500 MiB compressed input,
+8 hours of measured source audio, 2 GiB maximum normalized 16 kHz channel
+PCM, and a six-hour application inference deadline. The decoder uses a
+packet-bounded 96-tap polyphase sinc resampler with continuous filter history
+and exact source-frame accounting. The output cap is also constrained by the
+actual private-spool free space, retaining a 128 MiB reserve. Neither high-rate
+source PCM nor an entire recording is held in memory. Larger or unsupported
+inputs fail without returning partial transcripts. No unlimited duration
+claim is made for extremely low bitrate files. A practical per-service spool
+quota and crash reconciliation still need host qualification.
+
+The required Docker check exercises a 990-second 44.1 kHz stereo FLAC with
+public speech at both ends, the real V3 app/DB worker and both strict scans.
+The dedicated native workflow additionally exercises 8 hours of the same
+high-rate stereo source and a separate exact 500 MiB recording. The old V1
+and V2 checks remain. Host-only FLAC encoding creates test fixtures; neither
+encoder nor FFmpeg is part of the runtime. Local Rust stream/limit tests and
+actual 44.1 kHz Ogg/FLAC normalization passed; full Linux CI must still run.

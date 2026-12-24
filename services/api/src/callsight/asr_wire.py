@@ -8,6 +8,7 @@ import time
 
 MAGIC = b"RCASR001"
 LONG_MAGIC = b"RCASR002"
+FULL_MAGIC = b"RCASR003"
 HEADER = struct.Struct(">8s4sQ")
 LENGTH = struct.Struct(">I")
 FORMATS = {b"WAV ": ".wav", b"MP3 ": ".mp3", b"M4A ": ".m4a", b"OGG ": ".ogg",
@@ -17,6 +18,7 @@ MAX_RESPONSE = 16 * 1024 * 1024
 MAX_DURATION = 600
 LONG_MAX_UPLOAD = 500 * 1024 * 1024
 LONG_MAX_DURATION = 7200
+FULL_MAX_DURATION = 8 * 3600
 MAX_WORDS = 100_000
 BLOCK = 64 * 1024
 ERRORS = {"invalid_recording", "no_speech", "unavailable"}

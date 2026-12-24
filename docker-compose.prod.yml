@@ -47,7 +47,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    command: ["/usr/local/bin/native-asr", "--socket-long", "/socket/asr.sock", "/fixtures/model", "/fixtures/vad.onnx", "${REPLAYCUE_MODEL_KIND:?explicit model kind required}", "${REPLAYCUE_LANGUAGE:?explicit language required}", "/spool"]
+    command: ["/usr/local/bin/native-asr", "--socket-full", "/socket/asr.sock", "/fixtures/model", "/fixtures/vad.onnx", "${REPLAYCUE_MODEL_KIND:?explicit model kind required}", "${REPLAYCUE_LANGUAGE:?explicit language required}", "/spool"]
 
   proxy:
     image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce

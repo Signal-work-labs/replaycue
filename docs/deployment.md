@@ -111,8 +111,7 @@ The production Compose refuses to resolve without the explicit app and native
 images, pinned model assets and model/language selection. Before any release,
 coordinate all three roles, validate migrations, record prior immutable images
 and exact original Compose configuration, and verify backup/restore. Native
-spool and socket directories must be private and empty at startup. Crash cleanup
-and job claim renewal are not yet qualified. Do not delete a stale spool or
+spool and socket directories must be private and empty at startup. Crash cleanup and coordinated host resource/claim recovery qualification remain blocked; the Postgres heartbeat is implemented and tested. Do not delete a stale spool or
 socket automatically; first stop and inspect the owning worker/service with
 the operator. No destructive or automatic rollback is authorized by a passing
 planner.

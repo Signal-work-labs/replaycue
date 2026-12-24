@@ -133,6 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 test --release --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --locked --features opus
           cargo +1.96.0 build --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --release --locked --features opus
       - name: Fetch pinned model and public test fixture (no execution)
         run: |
@@ -180,6 +181,14 @@ jobs:
         run: bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" replaycue-ct2-reference
       - name: Extended native V2 long recording qualification
         run: bash scripts/test-native-long.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" --full-limit
+      - name: Prepare host-only fixture encoder (never shipped)
+        run: |
+          if ! command -v flac >/dev/null; then
+            sudo apt-get -o APT::Update::Error-Mode=any update
+            sudo apt-get install -y --no-install-recommends flac
+          fi
+      - name: V3 normalized high-rate stereo offline qualification
+        run: bash scripts/test-native-full.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets"
       - name: Verify exact release candidate image identities and migrations
         run: |
           app="$(docker image inspect replaycue-app-only-experiment --format '{{.Id}}')"

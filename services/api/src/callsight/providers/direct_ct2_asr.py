@@ -81,3 +81,13 @@ class NativeLongASR(DirectCT2ASR):
     # Leaves margin under the current two-hour database claim expiry.
     # A production multi-hour job still needs independently validated leasing.
     _deadline_s = 5400
+
+
+@register("asr", "native_ct2_full")
+class NativeFullASR(DirectCT2ASR):
+    """Eight-hour qualification protocol; normalized disk spool, renewable DB lease."""
+    name = "native_ct2_full"
+    _magic = wire.FULL_MAGIC
+    _max_upload = wire.LONG_MAX_UPLOAD
+    _max_duration = wire.FULL_MAX_DURATION
+    _deadline_s = 6 * 3600

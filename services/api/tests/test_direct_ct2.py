@@ -146,3 +146,13 @@ class ProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_full_provider_has_separate_protocol_and_duration_limit():
+    from callsight import asr_wire as wire
+    from callsight.config import Settings
+    from callsight.providers.asr_selection import create_worker_asr
+    full = create_worker_asr(Settings(asr_provider="native_ct2_full", direct_ct2_socket="/tmp/asr.sock"))
+    assert full._magic == wire.FULL_MAGIC and full._magic not in (wire.MAGIC, wire.LONG_MAGIC)
+    assert full._max_duration == 28800 and full._max_upload == 500*1024*1024
+    assert full._deadline_s > 2*3600

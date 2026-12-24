@@ -7,6 +7,7 @@ on:
       - "experiments/ffmpeg-free-asr/decoder/**"
       - "services/api/**"
       - "scripts/test-isolated-asr.sh"
+      - "scripts/test-native-full.sh"
       - "scripts/test-native-long.sh"
       - "scripts/qualify-native-release.sh"
       - "scripts/native_release*.py"
@@ -21,7 +22,7 @@ permissions:
 jobs:
   native-english-sidecar:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 50
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -32,6 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 test --release --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --locked --features opus
           cargo +1.96.0 build --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --release --locked --features opus
       - name: Fetch pinned model and public test fixture (no execution)
         run: |
@@ -79,6 +81,14 @@ jobs:
         run: bash scripts/test-isolated-asr.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" replaycue-ct2-reference
       - name: Extended native V2 long recording qualification
         run: bash scripts/test-native-long.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" --full-limit
+      - name: Prepare host-only fixture encoder (never shipped)
+        run: |
+          if ! command -v flac >/dev/null; then
+            sudo apt-get -o APT::Update::Error-Mode=any update
+            sudo apt-get install -y --no-install-recommends flac
+          fi
+      - name: V3 normalized high-rate stereo offline qualification
+        run: bash scripts/test-native-full.sh replaycue-native-pipeline:local replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets" --full-limit
       - name: Verify exact release candidate image identities and migrations
         run: |
           app="$(docker image inspect replaycue-app-only-experiment --format '{{.Id}}')"
