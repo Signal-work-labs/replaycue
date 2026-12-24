@@ -52,16 +52,16 @@ jobs:
           set -euo pipefail
           ctx="$RUNNER_TEMP/ct2-image"
           mkdir -p "$ctx"
-          cp experiments/direct-ct2-asr/{Dockerfile,requirements.txt,direct.py,test_direct.py,test_decoder.py} "$ctx/"
+          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py} "$ctx/"
           cp services/api/requirements-build.txt "$ctx/"
           cp experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$ctx/decoder"
-          docker build --tag replaycue-ct2-experiment "$ctx"
+          docker build --platform linux/arm64 -f "$ctx/Dockerfile.wolfi" --tag replaycue-ct2-experiment "$ctx"
       - name: Verify absence of FFmpeg linkage and run actual inference without network
         run: |
           set -euo pipefail
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m replaycue-ct2-experiment sh -ec '
-            ldd /usr/local/bin/replaycue-audio-decode
-            find /opt/venv -type f \( -name "*.so" -o -name "*.so.*" \) -exec ldd {} \; 2>/dev/null
+            /lib/ld-linux-aarch64.so.1 --list /usr/local/bin/replaycue-audio-decode
+            find /opt/venv -type f \( -name "*.so" -o -name "*.so.*" \) -exec sh -ec '\''for lib do /lib/ld-linux-aarch64.so.1 --list "$lib" || exit 1; done'\'' sh {} +
           ' > "$RUNNER_TEMP/links.txt"
           if grep -Ei 'libav(codec|format|util|filter|device)|libsw(resample|scale)|ffmpeg|not found' "$RUNNER_TEMP/links.txt"; then exit 1; fi
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g --cpus 2 --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \

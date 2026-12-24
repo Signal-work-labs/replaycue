@@ -1,0 +1,31 @@
+# Experimental ARM64-only runtime. Official Wolfi repository signatures remain enforced.
+# Do not promote until the exact image passes the medium+ scan and full parity checks.
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48 AS runtime
+RUN apk add --no-cache \
+    python-3.14=3.14.11_git20261223-r0 \
+    sqlite-libs=3.55.0-r0 \
+    libgcc=16.2.0-r5 libgomp=16.2.0-r5 libstdc++=16.2.0-r5
+ENV PATH=/opt/venv/bin:$PATH HOME=/tmp PYTHONDONTWRITEBYTECODE=1
+
+FROM runtime AS python-deps
+WORKDIR /build
+COPY requirements.txt requirements-build.txt ./
+RUN python3.14 -m venv /opt/build-venv \
+    && /opt/build-venv/bin/python -m pip install --no-cache-dir --force-reinstall --require-hashes --only-binary=:all: -r requirements-build.txt \
+    && python3.14 -m venv --without-pip /opt/venv \
+    && /opt/build-venv/bin/python -m pip --python /opt/venv install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.txt \
+    && /opt/build-venv/bin/python -m pip --python /opt/venv check
+
+FROM runtime AS candidate
+WORKDIR /app
+COPY --from=python-deps /opt/venv /opt/venv
+COPY direct.py test_direct.py test_decoder.py ./
+COPY decoder /usr/local/bin/replaycue-audio-decode
+COPY wolfi-arm64.lock /app/wolfi-arm64.lock
+# Fail closed if the repository resolves any different package version.
+# Keep the complete installed-package database for the scanner.
+RUN python -c 'from pathlib import Path; db=Path("/lib/apk/db/installed").read_text(); rows=[dict(l.split(":",1) for l in b.splitlines() if ":" in l) for b in db.split("\n\n")]; actual=sorted(r["P"]+"="+r["V"] for r in rows if "P" in r and "V" in r); assert actual==Path("/app/wolfi-arm64.lock").read_text().splitlines(), "Wolfi package closure changed"'
+
+RUN python -c 'import importlib.util as i; assert i.find_spec("av") is None and i.find_spec("faster_whisper") is None and i.find_spec("pip") is None and i.find_spec("setuptools") is None'
+USER 65532:65532
+CMD ["python", "-m", "unittest", "discover", "-v"]

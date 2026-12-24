@@ -120,3 +120,57 @@ support, speaker labels, or production readiness.
 The strict native and container security gates remain unchanged. The
 last ARM64 runtime scan had 65 distinct medium OS advisories, no high or
 critical advisories; this change does not resolve those advisories.
+
+## Wolfi ARM64 runtime candidate (separate experiment)
+
+The original Ubuntu runtime failed the unchanged medium-or-higher
+Grype gate with 65 distinct medium OS advisories. The first complete
+Wolfi Python 3.12 image retained six medium advisories (five Python,
+one SQLite), zero high/critical; the actual offline ARM64 suite passed
+16/16. A base-only scan of the official Wolfi Python 3.14 package
+`3.14.11_git20261223-r0` returned one medium SQLite advisory and no
+high/critical findings. The existing runtime lock includes ARM64 CPython
+3.14 wheels for CTranslate2, ONNX Runtime, NumPy and tokenizers.
+
+The candidate pins the ARM64 Wolfi base manifest digest and direct
+vendor packages, with repository signatures left enabled. The 42-entry
+`wolfi-arm64.lock` records the entire resolved APK package closure;
+the build fails if any package differs. APK records remain intact for
+vulnerability analysis. The build-only virtual environment installs
+hash-locked tools; the separate runtime environment installs only the
+hash-locked runtime dependencies and is copied to the final image.
+Wolfi's own `py3-pip-wheel` package remains in the APK database because
+it is a vendor dependency. The runtime virtual environment contains
+neither pip, setuptools, PyAV nor faster-whisper.
+
+CI runs the same decoder and actual speech fixtures with the container
+network disabled, non-root, read-only, dropped capabilities, and
+constrained resources. Since Wolfi does not ship ldd by default, the
+verification uses the glibc loader's --list mode for each native
+library. It rejects missing libraries and any FFmpeg linkage.
+The strict medium+ scan remains mandatory with no exceptions.
+The legacy Ubuntu Dockerfile remains a reference, but the experimental
+workflow on this branch builds only the Wolfi candidate. The standard
+production CI is not changed: its inherited PyAV/FFmpeg image remains
+blocked. The SQLite package is not yet fixed; update the vendor package
+and reviewed lock only through a separate change, then rerun the full
+scan and parity tests. No provider wiring, server changes or release.
+
+Local ARM64 Docker validation on the Mac, 2026-12-24:
+
+| Exact image | Distinct critical | High | Medium | Offline regression |
+|---|---:|---:|---:|---|
+| Ubuntu (PR #80 CI) | 0 | 0 | 65 | 16/16 |
+| Wolfi Python 3.12 | 0 | 0 | 6 | 16/16 |
+| Wolfi Python 3.14 | 0 | 0 | 1 | 16/16 |
+
+Python 3.14 final image ID
+`sha256:dced12deb5c48e120395eee3dc31a505f9bcf645cafb1ecfa822bedbed704990`,
+259,495,587 bytes, ARM64; 16 tests completed in 38.164 seconds, including
+actual public phone-speech inference and original decoder tests. Loader
+checks found no FFmpeg links or unresolved native dependencies. Grype
+0.124.0, freshly updated database: one medium
+[SQLite CVE-2026-152923](https://osv.dev/vulnerability/CVE-2026-152923)
+and one negligible Python CVE-2026-19552. The exact image scan still
+returns exit 2 at the existing medium gate. No advisory was suppressed.
+The unmodified production image still has its inherited FFmpeg findings.
