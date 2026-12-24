@@ -9,6 +9,7 @@ given to the speaker talking at that moment.
 
 from __future__ import annotations
 
+from io import BytesIO
 from typing import Iterable
 
 from ..models import Segment, Transcript
@@ -63,6 +64,36 @@ def assign_speakers(words: Iterable[Word], turns: list[tuple[float, float, str]]
         out[-1][2].append(text)
         last_end, last_speaker = end, speaker
     return [(start, speaker, "".join(parts).strip()) for start, speaker, parts in out]
+
+
+def decode_recording(source: str):
+    """Decode the first audio stream to one or two 16 kHz float32 channels.
+
+    Pass arrays to faster-whisper rather than its file decoder; 1.2.1 calls
+    av.open with a keyword removed by PyAV 19. The deployed PyAV 19.1 wheel
+    carries FFmpeg 9.1. Keep imports lazy for text-only installs.
+    """
+    import av
+    import numpy as np
+
+    with av.open(source, mode="r") as container:
+        if not container.streams.audio:
+            raise ValueError("recording has no audio stream")
+        stereo = container.streams.audio[0].codec_context.channels >= 2
+        layout = "stereo" if stereo else "mono"
+        resampler = av.AudioResampler(format="s16", layout=layout, rate=16000)
+        raw = BytesIO()
+        for frame in container.decode(audio=0):
+            for output in resampler.resample(frame):
+                raw.write(output.to_ndarray().tobytes())
+        for output in resampler.resample(None):
+            raw.write(output.to_ndarray().tobytes())
+    samples = np.frombuffer(raw.getbuffer(), dtype=np.int16).astype(np.float32) / 32768.0
+    if not samples.size:
+        raise ValueError("recording has no audio samples")
+    if stereo:
+        return True, (np.ascontiguousarray(samples[::2]), np.ascontiguousarray(samples[1::2]))
+    return False, (samples,)
 
 
 @register("asr", "whisper")
@@ -122,23 +153,19 @@ class WhisperASR:
         """source: path to an audio file (bytes are not supported: recordings can be large)."""
         if not isinstance(source, str):
             raise TypeError("WhisperASR.transcribe expects a file path")
-        import av
-        from faster_whisper import decode_audio
-
-        with av.open(source) as container:
-            stereo = container.streams.audio[0].channels >= 2
+        stereo, decoded = decode_recording(source)
         if stereo:
-            left, right = decode_audio(source, split_stereo=True)
+            left, right = decoded
             channels = [(SPEAKERS[0], self._transcribe(left)), (SPEAKERS[1], self._transcribe(right))]
         elif self._diarizer is not None:
-            audio = decode_audio(source)
+            audio = decoded[0]
             turns = assign_speakers(self._words(audio), self._diarize(audio))
             segments = [Segment(i, round(s, 2), spk, text) for i, (s, spk, text) in enumerate(turns) if text]
             if not segments:
                 raise ValueError("no speech found in the recording")
             return Transcript(call_id=call_id, segments=segments)
         else:
-            channels = [(SPEAKERS[0], self._transcribe(decode_audio(source)))]
+            channels = [(SPEAKERS[0], self._transcribe(decoded[0]))]
         segments = merge_channels(channels)
         if not segments:
             raise ValueError("no speech found in the recording")

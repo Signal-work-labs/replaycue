@@ -1,9 +1,11 @@
 name: CI
 
-# Pull requests only: a push to main re-ran what the PR had just tested (Run workflow re-runs by hand).
+# Re-scan default-branch dependencies weekly even when no code changes.
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "37 3 * * 1"
 
 permissions:
   contents: read
@@ -21,8 +23,9 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
       - id: diff
         run: |
@@ -40,20 +43,35 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12" # matches services/api/Dockerfile
           cache: pip
-          cache-dependency-path: services/api/pyproject.toml
+          cache-dependency-path: services/api/requirements-*.txt
 
       - name: Test release safeguards
         run: python -m unittest discover -s scripts -p test_release_preflight.py
 
       - name: Install
         working-directory: services/api
-        run: pip install -e ".[dev]"
+        run: |
+          pip install --require-hashes --only-binary=:all: -r requirements-build.txt -r requirements-dev.txt
+          pip install --no-index --no-build-isolation -e ".[dev]"
+          pip check
+
+      - name: Audit locked Python dependencies
+        working-directory: services/api
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/pip-audit"
+          "$RUNNER_TEMP/pip-audit/bin/pip" install --require-hashes --only-binary=:all: -r requirements-audit.txt
+          for lock in requirements-asr.txt requirements-app.txt requirements-dev.txt requirements-build.txt requirements-audit.txt; do
+            "$RUNNER_TEMP/pip-audit/bin/pip-audit" --strict --no-deps --disable-pip -r "$lock"
+          done
 
       - name: Start Postgres and MinIO
         run: scripts/test-services.sh up
@@ -77,8 +95,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -93,9 +113,36 @@ jobs:
   docker-build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Match the production ARM64 VPS, retaining the required docker-build job name.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Audit locked frontend dependencies
+        working-directory: services/web
+        run: npm audit --audit-level=moderate
+
       - name: Build and probe exact API/worker image
-        run: python3 scripts/release_preflight.py preflight "$(git rev-parse HEAD)"
+        id: candidate
+        run: |
+          set -euo pipefail
+          python3 scripts/release_preflight.py preflight "$(git rev-parse HEAD)" > "$RUNNER_TEMP/candidate.json"
+          cat "$RUNNER_TEMP/candidate.json"
+      - name: Scan candidate image (high and critical vulnerabilities fail)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz \
+            --output "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum --check -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["api"])' "$RUNNER_TEMP/candidate.json")"
+          "$dir/grype" "docker:$image" --fail-on high

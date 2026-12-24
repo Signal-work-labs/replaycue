@@ -17,14 +17,62 @@ from pathlib import Path
 from callsight import api, worker
 assert os.geteuid() != 0, "container must not run as root"
 mode = sys.argv[1]
+candidate = sys.argv[2] == "candidate"
+if candidate:
+    assert (os.geteuid(), os.getegid()) == (1000, 1000), "appuser cache ownership changed"
+    assert Path.home() == Path("/home/appuser") and Path.cwd() == Path("/app")
+    assert sys.version_info[:2] == (3, 12) and sys.prefix == "/opt/venv"
+    assert os.confstr("CS_GNU_LIBC_VERSION").startswith("glibc ")
+    subprocess.run([sys.executable, "-m", "pip", "check"], check=True, stdout=sys.stderr)
 paths = importlib.resources.files("callsight.migrations")
 migrations = {p.name[:-4]: hashlib.sha256(p.read_bytes()).hexdigest()
               for p in paths.iterdir() if p.name.endswith(".sql")}
 assert migrations, "no bundled migrations"
+if mode == "native-worker":
+    import importlib.util
+    from callsight.config import Settings
+    from callsight.providers.asr_selection import create_worker_asr
+    assert os.access(Path.home() / ".cache", os.W_OK)
+    assert all(importlib.util.find_spec(m) is None for m in
+               ("av", "faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "numpy"))
+    assert create_worker_asr(Settings(asr_provider="direct_ct2", direct_ct2_socket="/socket/asr.sock")).name == "direct_ct2"
 if mode == "worker":
     assert os.access(Path.home() / ".cache", os.W_OK), "cache directory is not writable"
     import faster_whisper
     assert shutil.which("python")
+if mode == "worker" and candidate:
+    import struct, tempfile, wave
+    import av
+    import numpy as np
+    from callsight.providers.whisper_asr import WhisperASR, decode_recording
+    # Check the real audio decoder without network access or downloading a model.
+    assert tuple(map(int, av.__version__.split(".")[:2])) >= (19, 1), av.__version__
+    ffmpeg_version = re.match(r"^(\d+)\.(\d+)(?:[.\-+]|$)", av.ffmpeg_version_info)
+    assert ffmpeg_version and tuple(map(int, ffmpeg_version.groups())) >= (9, 1), av.ffmpeg_version_info
+    with tempfile.TemporaryDirectory() as temp:
+        for channels in (1, 2):
+            path = str(Path(temp) / f"test-{channels}.wav")
+            signal = (8192, -4096)[:channels]
+            with wave.open(path, "wb") as audio:
+                audio.setnchannels(channels)
+                audio.setsampwidth(2)
+                audio.setframerate(8000)
+                audio.writeframes(struct.pack("<" + "h" * channels, *signal) * 4000)
+            stereo, decoded = decode_recording(path)
+            assert stereo == (channels == 2) and len(decoded) == channels
+            for samples, expected in zip(decoded, signal):
+                assert samples.shape == (8000,) and samples.dtype == np.float32
+                assert samples.flags.c_contiguous
+                assert np.allclose(samples[100:-100], expected / 32768, atol=0.005)
+            # Transcription entrypoint must hand numeric arrays to Whisper, not a file.
+            asr = object.__new__(WhisperASR)
+            asr._diarizer = None
+            def fake_transcribe(samples):
+                assert samples.shape == (8000,) and samples.dtype == np.float32
+                return [(0.0, "test speech")]
+            asr._transcribe = fake_transcribe
+            transcript = asr.transcribe(path, "smoke")
+            assert transcript.stereo == stereo and len(transcript.segments) == channels
 if mode == "api":
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "callsight.api:app",
                                "--host", "127.0.0.1", "--port", "8000"],
@@ -67,21 +115,23 @@ def command(*args, timeout=40):
     return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
-def inspect_image(image, mode):
+def inspect_image(image, mode, *, candidate=False):
     if not IMAGE.fullmatch(image):
         raise ValueError("image must be a complete local sha256 ID, not a tag")
     item, = json.loads(command("docker", "image", "inspect", image))
     if item["Id"] != image:
         raise ValueError("local image ID did not match")
     raw = command("docker", "run", "--rm", "--pull=never", "--network=none",
-                  "--entrypoint", "python", image, "-c", PROBE, mode)
-    return {"image": image, "revision": (item["Config"]["Labels"] or {}).get(REV_LABEL),
+                  "--entrypoint", "python", image, "-c", PROBE, mode, "candidate" if candidate else "baseline")
+    return {"image": image, "revision": (item["Config"].get("Labels") or {}).get(REV_LABEL),
             "migrations": json.loads(raw)}
 
 
 def pair(api, worker, revision=None):
-    api = inspect_image(api, "api")
-    worker = inspect_image(worker, "worker")
+    # Rollback targets can predate the current dependency/base image. Check their
+    # health and migration identity without requiring the new candidate's decoder.
+    api = inspect_image(api, "api", candidate=revision is not None)
+    worker = inspect_image(worker, "worker", candidate=revision is not None)
     if revision and (api["revision"] != revision or worker["revision"] != revision):
         raise ValueError("candidate image revision labels do not match the selected commit")
     if api["migrations"] != worker["migrations"]:
