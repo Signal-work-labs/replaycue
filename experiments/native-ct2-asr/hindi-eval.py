@@ -42,6 +42,14 @@ def main():
     a=p.parse_args()
     a.specialized.mkdir(exist_ok=True);a.specialized.chmod(0o755)
     for name,digest in FILES.items():fetch(MODEL,name,a.specialized,digest)
+    # The pinned conversion explicitly has no model-default suppression list.
+    # Verify its timestamp layout and keep the native accuracy gates intact.
+    config=json.loads((a.specialized/"config.json").read_text())
+    vocab=json.loads((a.specialized/"vocabulary.json").read_text())
+    assert config["suppress_ids"]==[] and config["suppress_ids_begin"]==[220,50257]
+    assert len(vocab)==51865 and vocab[50257]=="<|endoftext|>" and vocab[50363]=="<|notimestamps|>"
+    assert all(x.startswith("<|") and x.endswith("|>") for x in vocab[50258:])
+    assert vocab[50364:]==[f"<|{i/50:.2f}|>" for i in range(1501)]
     ref_file=fetch(DATA,"hi_in.trans.txt",a.assets,"11eea71070b83b41501119abe92dd46cdd2d59019b7d0b4434ef60b533a710dd")
     refs=dict(x.split(" ",1) for x in ref_file.read_text().splitlines() if x.strip())
     names=[f"hi_in_{i:04d}.wav" for i in range(len(PINS))]

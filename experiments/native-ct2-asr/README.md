@@ -163,3 +163,17 @@ compares nine fixed FLEURS public Hindi read-speech clips with native small on
 the same forced language, image memory cap and word alignment; rejection is
 failure, and improvement must be at least 20% relative with WER at most 30%.
 This is not a qualified production language profile or Hinglish benchmark.
+
+The pinned conversion has an empty model-default suppression list; despite a
+no-timestamps prompt, the diagnostic on the first pinned FLEURS clip emitted
+one terminal timestamp (9.12 s). Some longer clips also emitted identical
+adjacent end/start timestamps between nonempty text spans. Suppressing every
+control during generation caused max-length output and an invalid Unicode
+boundary, so do not use that workaround. Only this pinned profile may parse
+the observed grammar: strictly increasing, bounded timestamps, exactly equal
+interior pairs separating nonempty text spans, and a terminal timestamp.
+Unknown, lone, duplicated/reversed or unclosed controls are rejected. All text
+tokens are retained, and word alignment remains independent and must agree
+with the terminal boundary. Unit tests exercise valid and invalid boundaries
+at native build time. The nine-clip screening criteria do
+not change and do not establish release readiness.

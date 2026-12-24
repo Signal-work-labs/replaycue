@@ -6,7 +6,7 @@ donor="${1:?hash-locked ARM64 direct CTranslate2 reference image required}"
 revision="$(git -C "$src" rev-parse HEAD)"
 ctx="$(mktemp -d)"
 trap 'rm -rf "$ctx"' EXIT
-cp "$src"/{Dockerfile.pipeline,native.cpp,engine.hpp,pipeline-runtime.lock,pipeline-libs.sha256,onnx-headers.sha256} "$ctx/"
+cp "$src"/{Dockerfile.pipeline,native.cpp,engine.hpp,hindi-terminal.hpp,hindi-terminal-test.cpp,pipeline-runtime.lock,pipeline-libs.sha256,onnx-headers.sha256} "$ctx/"
 cd "$ctx"
 curl -fLSs --retry 2 --max-time 90 https://codeload.github.com/OpenNMT/CTranslate2/tar.gz/b2dc7a95117021d02025914bc5d98c4692e385e5 -o ct2.tar.gz
 echo 'a7364d7436d34888529bdf86b96e42443965815014eeab9c23461fa6b529ae63  ct2.tar.gz' > source.sha256

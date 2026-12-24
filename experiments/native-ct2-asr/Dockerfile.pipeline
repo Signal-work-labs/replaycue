@@ -9,7 +9,8 @@ COPY --from=donor /opt/venv/lib/python3.14/site-packages/onnxruntime/capi/libonn
 COPY --from=donor /opt/venv/lib/python3.14/site-packages/onnxruntime/capi/libonnxruntime_providers_shared.so /opt/ct2/lib/
 COPY CTranslate2-b2dc7a95117021d02025914bc5d98c4692e385e5/include /include
 COPY onnxruntime*.h /include/
-COPY engine.hpp native.cpp /src/
+COPY engine.hpp native.cpp hindi-terminal.hpp hindi-terminal-test.cpp /src/
+RUN g++ -std=c++17 -O2 /src/hindi-terminal-test.cpp -o /tmp/hindi-terminal-test && /tmp/hindi-terminal-test && rm /tmp/hindi-terminal-test
 RUN g++ -std=c++17 -O3 -I/include /src/native.cpp -L/opt/ct2/lib -l:libctranslate2-4090c781.so.4.9.4 -l:libonnxruntime.so.1.32.0 -lutf8proc -Wl,-rpath,/opt/ct2/lib -Wl,-rpath-link,/opt/ct2/lib -o /native-asr
 FROM runtime AS candidate
 COPY --from=build /opt/ct2/lib /opt/ct2/lib

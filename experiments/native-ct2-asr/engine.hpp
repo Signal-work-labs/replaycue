@@ -19,6 +19,7 @@
 
 #include "ctranslate2/models/whisper.h"
 #include "onnxruntime_cxx_api.h"
+#include "hindi-terminal.hpp"
 namespace rc {
 using json = nlohmann::json;
 constexpr int rate = 16000, max_clip = 28 * rate, max_core = 24 * rate,
@@ -280,6 +281,7 @@ class Tokenizer {
   size_t eot, sot, no_ts;
   size_t en, hi, transcribe;
   std::map<std::string, size_t> language_tokens;
+  bool hindi_terminal_tokens = false;
   explicit Tokenizer(const std::string& vocab, bool multilingual)
       : eot(multilingual ? 50257 : 50256), sot(eot + 1),
         no_ts(sot + 105), en(sot + 1), hi(sot + 18),
@@ -302,6 +304,19 @@ class Tokenizer {
       auto rows=json::parse(f);
       require(rows.is_array() && rows.size()==51865,"unexpected JSON vocabulary size");
       json_vocab=rows.get<std::vector<std::string>>();
+      // Verify the exact timestamp layout before enabling the model-specific
+      // terminal-token interpretation. Other profiles remain fail-closed.
+      require(multilingual && eot == hindi_eot &&
+                  json_vocab.size() == hindi_last_timestamp + 1,
+              "unexpected Hindi vocabulary");
+      for (size_t id = hindi_first_timestamp; id <= hindi_last_timestamp; ++id) {
+        const auto cs = (id - hindi_first_timestamp) * 2;
+        const auto fraction = std::to_string(100 + cs % 100).substr(1);
+        require(json_vocab.at(id) ==
+                    "<|" + std::to_string(cs / 100) + "." + fraction + "|>",
+                "unexpected Hindi timestamp vocabulary");
+      }
+      hindi_terminal_tokens = true;
     }
     size_t position=0;
     auto next_token=[&](std::string& line) {
@@ -365,7 +380,8 @@ class Tokenizer {
     std::string pending;
     size_t begin = 0;
     for (size_t i = 0; i < ids.size(); i++) {
-      require(ids[i] < eot, "unexpected special token");
+      if (ids[i] >= eot)
+        throw Invalid("unexpected generated special token ID " + std::to_string(ids[i]));
       pending += bytes[ids[i]];
       std::vector<int32_t> cps;
       try {
@@ -540,6 +556,9 @@ class Engine {
       require(generated.sequences_ids.size() == 1, "invalid generation");
       auto tokens = generated.sequences_ids[0];
       if (!tokens.empty() && tokens.back() == tokenizer.eot) tokens.pop_back();
+      std::optional<double> terminal;
+      if (tokenizer.hindi_terminal_tokens)
+        terminal = take_hindi_terminal_timestamp(tokens, double(clip.size()) / rate);
       require(!tokens.empty() && std::isfinite(generated.no_speech_prob) &&
                   generated.no_speech_prob <= .6,
               "speech and ASR disagree");
@@ -573,6 +592,10 @@ class Engine {
              std::round(std::min(b, double(c.end) / rate) * 1000) / 1000,
              g.text});
       }
+      if (terminal)
+        require(!w.empty() &&
+                    w.back().end <= double(c.start) / rate + *terminal + .04,
+                "Hindi terminal timestamp and word alignment disagree");
       join(out, w, c.core_start, prev, c.start);
       require(out.size() <= 100000, "word limit");
       prev = c.end;
