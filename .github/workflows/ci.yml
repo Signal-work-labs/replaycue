@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           python -m venv "$RUNNER_TEMP/pip-audit"
           "$RUNNER_TEMP/pip-audit/bin/pip" install --require-hashes --only-binary=:all: -r requirements-audit.txt
-          for lock in requirements-asr.txt requirements-dev.txt requirements-build.txt requirements-audit.txt; do
+          for lock in requirements-asr.txt requirements-app.txt requirements-dev.txt requirements-build.txt requirements-audit.txt; do
             "$RUNNER_TEMP/pip-audit/bin/pip-audit" --strict --no-deps --disable-pip -r "$lock"
           done
 

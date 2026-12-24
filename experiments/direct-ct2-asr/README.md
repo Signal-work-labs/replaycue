@@ -301,3 +301,101 @@ The modified code passed all 24 existing and added offline ARM64 tests
 token reconstruction, and rejection of a Hindi seam with different vowel
 marks. Rerunning the saved evaluator on tiny reproduced the same forced
 Hindi, auto-rejection, and English-control results exactly.
+
+## Isolated application/ASR integration candidate (not a release)
+
+`services/api/Dockerfile.app-only` is a separate, clean build, using the
+same Ubuntu digest, signed updates, Python 3.12, user 1000:1000, static
+frontend and a 39-package hash-locked subset of the original 58-package
+ASR lock. No PyAV, faster-whisper, CTranslate2, ONNX Runtime, NumPy, or
+tokenizers are installed in the application image. No package inventory
+is removed or hidden. The standard production Dockerfile, required CI
+and deployment compose remain unchanged.
+
+The existing queue-worker entry point chooses the ASR provider through
+`create_worker_asr(Settings)`. Default is still `whisper`. Explicit
+`CALLSIGHT_ASR_PROVIDER=direct_ct2` requires an absolute
+`CALLSIGHT_DIRECT_CT2_SOCKET` path and refuses mono diarization rather
+than silently dropping it. Missing/rejected/failed service calls do not
+fallback or produce partial transcript evidence. The candidate sidecar
+currently loads the pinned tiny English model only. It deliberately
+rejects ambiguous duplicate stereo instead of inventing two speakers.
+
+The sidecar supports no TCP/HTTP listener; it uses a single synchronous
+Unix stream request at a time. Configure a dedicated socket-only volume
+owned by inference uid/gid 65532:65532 and mode 0750. The app worker
+runs as uid 1000 with supplementary gid 65532 and mounts the socket
+volume read-only; the endpoint mode is 0660. Do not mount that volume
+into the public API container. The inference container receives only
+recording bytes and format code, not a call ID, workspace metadata,
+SQL/S3/OAuth credentials, real filesystem paths, or external URLs.
+No outgoing network; read-only root, no capabilities, pids/CPU/memory
+limits, private temp storage. It refuses to unlink a pre-existing socket
+and does not send decoder stderr or source content on error.
+
+Bounds: 64 MiB encoded request, 600 seconds / 120 MiB decoded PCM,
+16 MiB response, maximum 100,000 timed words, 60-second request-receive
+deadline, 900-second caller deadline, 30-second response-send deadline.
+The actual inference service is serial and may finish an in-flight job
+after the app times out; production shutdown, timeout recovery and
+worker concurrency still require stress testing. The protocol verifies
+version, shape, finite in-range times, per-channel word order, speaker
+metadata, duplicate JSON keys, trailing data and response limits before
+turn splitting. The legacy turn/segment representation and evidence
+analysis path remain intact. Do not call this a general diarization
+solution or silently switch production to the English-only model.
+
+For the isolated ARM64 smoke, build the experiment Wolfi image with the
+locked decoder, wire module and sidecar; separately build the app-only
+image from repo root. Use the same pinned public fixture and model
+directory as the existing experimental CI. Run:
+
+```sh
+bash scripts/test-isolated-asr.sh replaycue-ct2-experiment replaycue-app-only-experiment "$ASSETS"
+```
+
+The script creates only disposable test volumes/containers, prepares
+the pinned 110-second phone fixture without FFmpeg, tests invalid,
+silent and near-duplicate stereo rejection, then runs the actual queue
+worker and rule-based analysis across the private socket with synthetic
+DB/storage adapters. The worker calls the normal `complete_job` boundary,
+but the test does not exercise a live DB, object store, customer
+recording or deployed release. Optional local synthetic format fixtures
+can be mounted via `REPLAYCUE_SYNTHETIC_FIXTURES`.
+
+New candidate scans retain the prior high/critical application gate and
+medium+ inference gate. The legacy image still has its inherited high
+FFmpeg findings and the inference image retains unresolved SQLite advisories
+until the vendor package is fixed. This work is preparatory: production
+compose/release preflight, immutable paired rollout, rollback,
+speaker/long-call accuracy, multilingual parity, explicit limits in the
+public upload UX, and end-to-end queue recovery must be verified before
+promotion. No merge, settings changes, or deployment.
+
+Local measured result, Dec 24, 2026 (exact ARM64 candidate images):
+- App-only `sha256:05caae0b43c6fa7529e6d97b003d7b0f292fa625b977c3dbd20be00e94057a2f`,
+  317,913,006 bytes. API loopback liveness, built assets, and signed-out
+  private call 401 passed; 124 API tests passed (70 DB/S3 integration
+  tests skipped locally); app lock pip-audit reports zero findings.
+- Inference `sha256:61a98a8d74786a451c430823b486db4aa9eacbf3e58e42416de43edb142c4436`,
+  259,515,829 bytes. Two isolated non-root containers passed a real
+  110-second public speech queue-worker/analysis run with mocked storage
+  and persistence, actual seven-format synthetic audio inference,
+  silence/error/duplicate stereo rejection, and channel metadata.
+  Sidecar peak cgroup memory 342,659,072 bytes (~327 MiB).
+- Grype 0.124.0 with the refreshed database: application candidate
+  **zero high/critical**, 65 medium, 7 low, 1 negligible distinct IDs;
+  app high/critical gate passed. Inference candidate **two high,
+  three medium, one negligible**; medium+ gate failed. SQLite
+  CVEs 2026-154740 and 2026-154739 are high, 2026-154742,
+  2026-154741 and 2026-152923 medium; no scanner-reported fixed version.
+  Four findings are new since the earlier image scan; both candidate
+  images must be rescanned using current advisory data before release.
+  No FFmpeg findings in either image. Do not interpret a high/critical
+  pass as absence of all vulnerabilities; no exception was applied.
+
+The final exact sidecar image passed all 24 decoder/English/Unicode
+regressions in 26.923s. Six targeted transport/provider tests and eight
+subtests also passed. The final smoke without optional synthetic
+fixtures (the CI invocation) again passed actual API HTTP health,
+frontend assets, signed-out 401 and the 110-second queue worker flow.

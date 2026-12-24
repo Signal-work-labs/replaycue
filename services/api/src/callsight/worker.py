@@ -19,6 +19,7 @@ from . import auth, meet, recordings, remote, retention, store
 from .config import Settings
 from .models import Transcript
 from .migrate import migrate
+from .providers.asr_selection import create_worker_asr
 from .providers.gemini_llm import gemini_embed
 from .providers.ollama_llm import ollama_embed
 from .providers.text_asr import vtt_to_text
@@ -163,9 +164,8 @@ def main() -> None:
         raise SystemExit("worker needs CALLSIGHT_DATABASE_URL and CALLSIGHT_S3_ENDPOINT")
     migrate(settings.database_url)
     load_builtins()
-    log.info("loading whisper model '%s'", settings.whisper_model)
-    asr = create("asr", "whisper", model=settings.whisper_model, diarization=settings.diarization,
-                 diarization_model=settings.diarization_model, hf_token=settings.hf_token)
+    log.info("loading ASR provider %s", settings.asr_provider)
+    asr = create_worker_asr(settings)
     if settings.diarization:
         log.info("speaker diarization for mono recordings: %s (%s)", settings.diarization, settings.diarization_model)
     log.info("worker ready")

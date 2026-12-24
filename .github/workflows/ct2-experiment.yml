@@ -5,6 +5,13 @@ on:
       - "experiments/direct-ct2-asr/**"
       - "experiments/ffmpeg-free-asr/decoder/**"
       - ".github/workflows/ct2-experiment.yml"
+      - "services/api/src/callsight/asr_wire.py"
+      - "services/api/src/callsight/providers/**"
+      - "services/api/src/callsight/worker.py"
+      - "services/api/src/callsight/config.py"
+      - "services/api/requirements-app.txt"
+      - "services/api/Dockerfile.app-only"
+      - "scripts/test-isolated-asr.sh"
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,8 +59,8 @@ jobs:
           set -euo pipefail
           ctx="$RUNNER_TEMP/ct2-image"
           mkdir -p "$ctx"
-          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py,stress_long.py} "$ctx/"
-          cp services/api/requirements-build.txt "$ctx/"
+          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py,stress_long.py,sidecar.py} "$ctx/"
+          cp services/api/requirements-build.txt services/api/src/callsight/asr_wire.py "$ctx/"
           cp experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$ctx/decoder"
           docker build --platform linux/arm64 -f "$ctx/Dockerfile.wolfi" --tag replaycue-ct2-experiment "$ctx"
       - name: Verify absence of FFmpeg linkage and run actual inference without network
@@ -82,6 +89,10 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 1g --cpus 2 --pids-limit 128 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
             --mount "type=bind,src=$RUNNER_TEMP/ct2-assets,dst=/fixtures,readonly" replaycue-ct2-experiment \
             python stress_long.py --source /fixtures/silent-10min-stereo-48k.wav --decoder /usr/local/bin/replaycue-audio-decode --model /fixtures/model --vad /fixtures/vad.onnx
+      - name: Build clean application-only ARM64 candidate
+        run: docker build --platform linux/arm64 -f services/api/Dockerfile.app-only -t replaycue-app-only-experiment .
+      - name: Verify worker integration over a private Unix socket
+        run: bash scripts/test-isolated-asr.sh replaycue-ct2-experiment replaycue-app-only-experiment "$RUNNER_TEMP/ct2-assets"
       - name: Scan exact candidate image without exceptions
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
@@ -92,3 +103,14 @@ jobs:
           echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
           tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
           "$dir/grype" docker:replaycue-ct2-experiment --fail-on medium
+      - name: Scan separate application image at the unchanged high-critical gate
+        if: always()
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          curl -fLSs --retry 3 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz -o "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          "$dir/grype" docker:replaycue-app-only-experiment --fail-on high

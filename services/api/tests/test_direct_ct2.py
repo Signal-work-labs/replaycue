@@ -1,0 +1,118 @@
+"""Isolated ASR protocol tests use only fictional bytes and local sockets."""
+import copy
+from pathlib import Path
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from callsight import asr_wire as wire
+from callsight.config import Settings
+from callsight.models import Segment
+from callsight.providers.asr_selection import create_worker_asr
+
+RESPONSE = {"version": 1, "duration_seconds": 10, "stereo": True,
+            "words": [{"speaker": "Speaker 1", "start": 1.0, "end": 1.2, "word": " Hello"},
+                      {"speaker": "Speaker 2", "start": 2.0, "end": 2.4, "word": " Thanks"},
+                      {"speaker": "Speaker 1", "start": 4.0, "end": 4.3, "word": " Again"}]}
+
+
+class ProviderTests(unittest.TestCase):
+    def test_default_and_explicit_selection(self):
+        with patch("callsight.providers.asr_selection.create") as factory:
+            create_worker_asr(Settings.from_env({}))
+            factory.assert_called_once_with("asr", "whisper", model="small", diarization="",
+                                            diarization_model="pyannote/speaker-diarization-community-1", hf_token="")
+        with self.assertRaisesRegex(ValueError, "unknown"):
+            create_worker_asr(Settings.from_env({"CALLSIGHT_ASR_PROVIDER": "typo"}))
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            create_worker_asr(Settings.from_env({"CALLSIGHT_ASR_PROVIDER": "direct_ct2"}))
+        with self.assertRaisesRegex(ValueError, "diarization"):
+            create_worker_asr(Settings(asr_provider="direct_ct2", direct_ct2_socket="/tmp/example.sock", diarization="pyannote"))
+
+    def test_result_rejects_invalid_evidence(self):
+        for key, value in (("duration_seconds", 601), ("duration_seconds", float("nan")), ("stereo", False), ("version", True)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                wire.validate_result({**RESPONSE, key: value})
+        for field, value in (("start", float("inf")), ("end", 11), ("speaker", "Someone else"), ("word", "")):
+            data = copy.deepcopy(RESPONSE)
+            data["words"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                wire.validate_result(data)
+        data = copy.deepcopy(RESPONSE)
+        data["words"][2]["start"] = 0
+        with self.assertRaises(ValueError):
+            wire.validate_result(data)
+        with self.assertRaisesRegex(ValueError, "no speech"):
+            wire.validate_result({"version": 1,"error": "no_speech"})
+
+    def test_transport_contract_and_real_provider(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            path = str(Path(temp)/"s")
+            recording = Path(temp)/"local.mp3"
+            recording.write_bytes(b"fictional recording")
+            errors = []
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(path)
+                server.listen(1)
+                server.settimeout(5)
+                def respond():
+                    try:
+                        conn,_ = server.accept()
+                        with conn:
+                            deadline = time.monotonic()+5
+                            self.assertEqual(wire.HEADER.unpack(wire.read_exact(conn,wire.HEADER.size,deadline)),
+                                             (wire.MAGIC,b"MP3 ",len(b"fictional recording")))
+                            self.assertEqual(wire.read_exact(conn,len(b"fictional recording"),deadline),b"fictional recording")
+                            wire.require_eof(conn,deadline)
+                            wire.send_json(conn,RESPONSE,deadline)
+                    except BaseException as exc:
+                        errors.append(exc)
+                thread=threading.Thread(target=respond,daemon=True)
+                thread.start()
+                asr=create_worker_asr(Settings(asr_provider="direct_ct2",direct_ct2_socket=path))
+                actual=asr.transcribe(str(recording),"fictional-call")
+                thread.join(6)
+                self.assertFalse(thread.is_alive())
+                self.assertFalse(errors)
+                self.assertEqual(actual.call_id,"fictional-call")
+                self.assertTrue(actual.stereo)
+                self.assertEqual(actual.segments,[Segment(0,1.0,"Speaker 1","Hello"),
+                                                  Segment(1,2.0,"Speaker 2","Thanks"),
+                                                  Segment(2,4.0,"Speaker 1","Again")])
+
+    def test_connection_failure_does_not_fall_back(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            recording=Path(temp)/"x.wav"
+            recording.write_bytes(b"fake")
+            provider=create_worker_asr(Settings(asr_provider="direct_ct2",direct_ct2_socket=str(Path(temp)/"missing")))
+            with self.assertRaisesRegex(RuntimeError,"connection failed"):
+                provider.transcribe(str(recording),"id")
+            with self.assertRaises(TypeError):
+                provider.transcribe(b"fake","id")
+
+    def test_invalid_or_oversized_recording_rejected_before_connection(self):
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            provider=create_worker_asr(Settings(asr_provider="direct_ct2",direct_ct2_socket=str(Path(temp)/"missing")))
+            for name,size in (("x.wav",0),("y.wav",wire.MAX_UPLOAD+1),("z.txt",1)):
+                path=Path(temp)/name
+                with path.open("wb") as f:
+                    f.truncate(size)
+                with self.assertRaises(ValueError):
+                    provider.transcribe(str(path),"id")
+
+    def test_receive_rejects_truncated_overlong_and_extra_bytes(self):
+        for frame in (wire.LENGTH.pack(0),wire.LENGTH.pack(wire.MAX_RESPONSE+1),
+                      wire.LENGTH.pack(20)+b"{}",wire.LENGTH.pack(2)+b"{}x"):
+            a,b=socket.socketpair()
+            with a,b:
+                a.sendall(frame)
+                a.shutdown(socket.SHUT_WR)
+                with self.assertRaises(ValueError):
+                    wire.receive_json(b,time.monotonic()+1)
+
+
+if __name__ == "__main__":
+    unittest.main()

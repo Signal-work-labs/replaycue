@@ -361,7 +361,7 @@ def read_pcm(path: Path, rate: int, frames: int) -> np.ndarray:
         return samples
 
 
-def transcribe(source: Path, decoder: Path, engine: Engine, mix_stereo: bool = False):
+def transcribe_result(source: Path, decoder: Path, engine: Engine, mix_stereo: bool = False):
     if not source.is_file() or source.is_symlink() or not 0 < source.stat().st_size <= 512*1024*1024:
         raise ValueError("invalid recording")
     with tempfile.TemporaryDirectory(prefix="ct2-test-") as temp:
@@ -389,7 +389,13 @@ def transcribe(source: Path, decoder: Path, engine: Engine, mix_stereo: bool = F
                     raise ValueError("transcript exceeds word limit")
         if not result:
             raise ValueError("no speech")
-        return sorted(result, key=lambda w:(w["start"],w["speaker"]))
+        return {"version": 1, "duration_seconds": frames / rate, "stereo": n == 2 and not mix_stereo,
+                "words": sorted(result, key=lambda w:(w["start"],w["speaker"]))}
+
+
+def transcribe(source: Path, decoder: Path, engine: Engine, mix_stereo: bool = False):
+    """Retain the original experiment's list-returning entry point."""
+    return transcribe_result(source, decoder, engine, mix_stereo)["words"]
 
 
 if __name__ == "__main__":
