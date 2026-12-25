@@ -6,6 +6,7 @@ Never contacts, modifies, or authorizes a live deployment.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -22,6 +23,8 @@ FLAGS = {
     "controller_app_held", "write_ingress_held", "legacy_worker_stopped",
     "backup_restored", "model_manifest_verified", "native_full_boundary_passed",
     "language_profile_qualified", "diarization_compatible", "spool_recovery_passed",
+    "embedded_provenance_verified", "meeting_quality_qualified", "overlap_quality_qualified",
+    "backup_object_inventory_verified", "live_snapshot",
 }
 
 
@@ -36,6 +39,15 @@ def exact_keys(value, keys, label):
 
 def digest(value, label):
     require(isinstance(value, str) and SHA.fullmatch(value), f"{label}: SHA-256 required")
+
+
+def utc(value, label):
+    require(isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", value),
+            f"{label}: UTC timestamp required")
+    try:
+        return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ValueError(f"{label}: invalid UTC timestamp") from exc
 
 
 def images(value, roles):
@@ -79,7 +91,8 @@ def assess(receipt):
     require(all(isinstance(x,str) and re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}",x) for x in candidate["volumes"].values()),"invalid volume identity")
     require(len(set(candidate["volumes"].values()))==len(candidate["volumes"]),"shared spool/socket/persistent volume identity")
     exact_keys(observed,{"running_images","applied_versions","processing_jobs","spool_free_bytes","memory_headroom_bytes",
-                         "controller_app_held","write_ingress_held","legacy_worker_stopped","incumbent_diarization"},"host evidence")
+                         "controller_app_held","write_ingress_held","legacy_worker_stopped","incumbent_diarization",
+                         "write_hold_started_utc","observed_at_utc"},"host evidence")
     require(observed["incumbent_diarization"] in ("none","pyannote"),"unknown incumbent diarization profile")
     images(observed["running_images"],{"api","worker"})
     require(observed["running_images"]==previous["images"],"observed incumbent image drift")
@@ -87,16 +100,34 @@ def assess(receipt):
     require(isinstance(applied,list) and len(applied)==len(set(applied)) and set(applied)==set(old),"applied migrations differ")
     for name in ("processing_jobs","spool_free_bytes","memory_headroom_bytes"):
         require(type(observed[name]) is int and observed[name]>=0,f"{name}: nonnegative integer required")
-    exact_keys(backup,{"manifest_sha256","object_manifest_sha256","restored_versions","backup_restored"},"backup")
-    digest(backup["manifest_sha256"],"backup manifest");digest(backup["object_manifest_sha256"],"recording manifest")
+    exact_keys(backup,{"manifest_sha256","object_manifest_sha256","restored_versions","backup_restored",
+                       "db_dump_sha256","restore_report_sha256","source_images","source_volumes",
+                       "source_compose_sha256","captured_at_utc","restored_at_utc",
+                       "backup_object_inventory_verified","live_snapshot"},"backup")
+    for field in ("manifest_sha256","object_manifest_sha256","db_dump_sha256","restore_report_sha256","source_compose_sha256"):
+        digest(backup[field],field)
+    images(backup["source_images"], {"api","worker"})
+    require(backup["source_images"]==previous["images"],"backup incumbent image mismatch")
+    require(backup["source_volumes"]==previous["volumes"],"backup incumbent volume mismatch")
+    require(backup["source_compose_sha256"]==previous["compose_sha256"],"backup incumbent configuration mismatch")
+    held,captured,restored_at,observed_at=(utc(value,label) for value,label in (
+        (observed["write_hold_started_utc"],"write hold"),
+        (backup["captured_at_utc"],"backup capture"),
+        (backup["restored_at_utc"],"backup restore"),
+        (observed["observed_at_utc"],"host observation")))
+    require(held<=captured<=restored_at<=observed_at,"backup is not bound to held and observed predecessor")
+
     restored=backup["restored_versions"]
     require(isinstance(restored,list) and len(restored)==len(set(restored)) and set(restored)==set(old),"backup restore schema mismatch")
     exact_keys(qualification,{"ci_revision","model_manifest_sha256","model_kind","language","native_full_boundary_passed",
                               "language_profile_qualified","diarization_compatible","model_manifest_verified","spool_recovery_passed",
+                              "embedded_provenance_verified","meeting_quality_qualified","overlap_quality_qualified",
+                              "native_provenance_sha256","meeting_report_sha256","overlap_report_sha256",
                               "provider","diarization_mode","image_ids","compose_sha256"},
                "qualification")
     require(qualification["ci_revision"]==revision,"CI result is for another revision")
-    digest(qualification["model_manifest_sha256"],"model manifest")
+    for field in ("model_manifest_sha256","native_provenance_sha256","meeting_report_sha256","overlap_report_sha256"):
+        digest(qualification[field],field)
     images(qualification["image_ids"],ROLES)
     require(qualification["image_ids"]==candidate["images"],"qualification image identities differ")
     require(qualification["compose_sha256"]==candidate["compose_sha256"],"qualification compose fingerprint differs")
@@ -122,12 +153,13 @@ def assess(receipt):
             "rollback_requires_restored_backup":bool(added),
             "preserve_volumes":["db-data","minio-data","whisper-cache"],
             "sequence":["hold only ReplayCue under the shared controller lock",
-                        "pause write ingress and drain active claims",
-                        "record exact incumbent images, volumes and tested backup",
+                        "pause write ingress and drain active claims; record the hold timestamp",
+                        "capture incumbent DB and objects while held, independently restore and hash the report",
                         "stage exact native/app images and verified read-only models",
-                        "review migrations and switch all three roles together",
+                        "recheck the live hold, image identities and backup evidence before any operator-approved switch",
                         "verify identities, health, private-route denial and synthetic recording flow",
-                        "keep controller paused until separate operator review"]}
+                        "keep controller paused until separate operator review"],
+            "receipt_is_operator_asserted_evidence":True}
 
 
 def main():

@@ -536,6 +536,7 @@ class Engine {
       ctranslate2::models::WhisperOptions opts;
       opts.beam_size = 5;
       opts.return_no_speech_prob = true;
+      opts.return_scores = true;  // length-normalised: the average token log-probability
       std::vector<size_t> prompt{tokenizer.sot};
       std::string detected = language;
       if (model.is_multilingual()) {
@@ -559,8 +560,11 @@ class Engine {
       std::optional<double> terminal;
       if (tokenizer.hindi_terminal_tokens)
         terminal = take_hindi_terminal_timestamp(tokens, double(clip.size()) / rate);
+      // Whisper's own rule: no-speech only when that probability is high AND the
+      // transcript is unconfident. Confident Hindi conversation can score .6-.7.
       require(!tokens.empty() && std::isfinite(generated.no_speech_prob) &&
-                  generated.no_speech_prob <= .6,
+                  generated.scores.size() == 1 && std::isfinite(generated.scores[0]) &&
+                  (generated.no_speech_prob <= .6 || generated.scores[0] >= -1.0),
               "speech and ASR disagree");
       // Match the established Whisper Unicode-unit policy for scripts that
       // do not consistently use spaces. This is not linguistic segmentation.

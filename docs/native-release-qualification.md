@@ -287,3 +287,65 @@ verified live backup. Keep the application held under the controller lock,
 drain writes/jobs, measure RAM and disk, stage exact images and verified
 models, and review the live receipt before any coordinated switch. Do not
 restore into the live database or resume traffic automatically on a failure.
+
+### Dec 24 real conversation and native source closure (release hold)
+
+The hash-pinned opaque ARM64 Sherpa v2.0.4 archive was examined without
+executing it. Its exported/local ELF symbols include the embedded
+`knf_kiss_fft*` family; upstream CMake pins KissFFT at
+`febd4caeed32e33ad8b2e0bb5ea77542c40f18ec`. Exact-commit OSV checks
+found CVE-2025-34297 and CVE-2026-41445. The first is specific to 32-bit
+architectures; neither finding is suppressed, and the second remains a
+release concern. The green earlier image scan did not establish source
+closure. The opaque vendor diarization experiment is superseded, not shipped.
+
+The new source candidate starts from the exact upstream Sherpa commit and
+pins all 11 direct declared CMake dependencies plus nested Eigen. KissFFT
+is pinned to [8a8e66e](https://github.com/mborgerding/kissfft/commit/8a8e66e33d692bad1376fe7904d87d767730537f),
+which is a verified descendant of the two upstream fix commits
+[1b083165](https://github.com/mborgerding/kissfft/commit/1b08316582049c3716154caefc0deab8758506e3)
+and 8a8e66e itself. The replacement archive SHA-256 and 14
+source-commit audit inputs are in `sherpa-source-lock.json`. The current
+check matched no OSV advisories for those pinned inputs. This is not an
+attestation of every embedded dependency in the vendor ONNX Runtime wheel.
+The source recipe builds Sherpa with no network, disables unused demos,
+websocket, TTS and Python bindings, and links against the already pinned
+candidate ONNX Runtime 1.32.0 (one copy). Its exact image must still pass
+the unchanged medium-or-higher scan, synthetic worker smoke and real
+conversation screen. No production configuration changes.
+
+The [Voice Arena Monsoon Hindi](https://huggingface.co/datasets/VoiceArena/MonsoonASR-Open-ASR-leaderboard-hi-IN)
+(CC BY 4.0) diagnostic selects 24 utterances from distinct speakers before
+inference, 215.79 seconds of spontaneous conversation. It uses the
+upstream `voi-oiwer` 0.1.5 metric against accepted orthographic variants,
+counting failed clips as deletions, and never logs reference text, recordings,
+demographics or speaker identities. The x86 C++ core diagnostic (direct
+16 kHz PCM, not the ARM64 wire/worker) on the existing specialized Hindi
+model gave 171 errors/620 reference words (27.58% OI-WER), six rejected
+utterances due to timestamp bounds. The investigative timestamp-suppression
+retry performed poorly and was rejected; it is not included in the code.
+
+The overlapping [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/download/)
+(CC BY 4.0) fixture uses the initial 360 seconds of EN2002a, original
+manual annotations v1.6.2 and an explicitly pinned headset-mix mirror.
+It contains 110 annotated turns, four reference speakers, 88.73 seconds
+of overlap. The x86 vendor-helper control, at the existing 120-second
+windows, returned six known clusters and 73.12 seconds Unknown; no-collar
+frame DER was 43.99% overall and 69.61% on overlapping speech. It took
+342 seconds on the contended diagnostic host and peaked at ~321 MiB RSS.
+These findings block release despite the prior synthetic continuity success.
+Speaker identities are never inferred. This is one real meeting, not a
+complete benchmark. `conversation-quality.py` reruns these independent
+screens on exact source-built ARM64 candidate images; the quality gate fails
+if the no-rejection/accuracy/overlap thresholds do not hold. Broader
+conversational and long meeting data remains necessary even if they pass.
+
+The offline cutover receipt now requires source images/volumes/config
+bound to the actual backup, a DB dump hash, independent restore-report hash,
+object inventory verification, and correctly ordered UTC hold/capture/
+restore/observation timestamps. It also explicitly binds representative
+meeting, overlap and native provenance reports to the candidate revision,
+images and configuration. These are sanitized operator assertions; they
+are not a live backup or authorization. CI's synthetic restore is unchanged.
+No production credentials, accounts, live recordings or databases were
+accessed, no live backup restored, and no production deployment is authorized.

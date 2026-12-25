@@ -44,7 +44,10 @@ int main() {
   rejects({1, 50363}, 9.12);
   rejects({1, 50364}, 9.12);
   rejects({1, 51865}, 9.12);
-  rejects({1, 50820}, 9.05);
+  accepts({1, 50820}, {1}, 9.05, 9.12);   // terminal overshoot seen on real speech
+  accepts({1, 50820}, {1}, 8.62, 9.12);   // up to the 0.5 s bound
+  rejects({1, 50820}, 8.6);               // beyond it
+  rejects({1, 50820, 50820, 2, 50830}, 9.05);  // interior markers keep 0.04 s
   rejects({1}, 0);
   rejects({1}, std::numeric_limits<double>::quiet_NaN());
   rejects({}, 9.12);

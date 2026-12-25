@@ -17,11 +17,18 @@ def receipt():
                      "compose_sha256":"2"*64,"volumes":{**volumes,"native-socket":"callsight_socket","native-spool":"callsight_spool"},"revision":"a"*40},
         "observed":{"running_images":incumbent.copy(),"applied_versions":list(old),"processing_jobs":0,
                     "spool_free_bytes":4*1024**3,"memory_headroom_bytes":4*1024**3,
-                    "controller_app_held":True,"write_ingress_held":True,"legacy_worker_stopped":True,"incumbent_diarization":"none"},
-        "backup":{"manifest_sha256":"3"*64,"object_manifest_sha256":"4"*64,"restored_versions":list(old),"backup_restored":True},
+                    "controller_app_held":True,"write_ingress_held":True,"legacy_worker_stopped":True,"incumbent_diarization":"none",
+                    "write_hold_started_utc":"2026-12-24T10:00:00Z","observed_at_utc":"2026-12-24T10:30:00Z"},
+        "backup":{"manifest_sha256":"3"*64,"object_manifest_sha256":"4"*64,"restored_versions":list(old),"backup_restored":True,
+                  "db_dump_sha256":"6"*64,"restore_report_sha256":"7"*64,"source_images":incumbent.copy(),
+                  "source_volumes":volumes.copy(),"source_compose_sha256":"1"*64,
+                  "captured_at_utc":"2026-12-24T10:05:00Z","restored_at_utc":"2026-12-24T10:20:00Z",
+                  "backup_object_inventory_verified":True,"live_snapshot":True},
         "qualification":{"ci_revision":"a"*40,"model_manifest_sha256":"5"*64,"model_kind":"multilingual-small","language":"auto",
                         "native_full_boundary_passed":True,"language_profile_qualified":True,"diarization_compatible":True,
                         "model_manifest_verified":True,"spool_recovery_passed":True,
+                        "embedded_provenance_verified":True,"meeting_quality_qualified":True,"overlap_quality_qualified":True,
+                        "native_provenance_sha256":"8"*64,"meeting_report_sha256":"9"*64,"overlap_report_sha256":"a"*64,
                         "provider":"native_ct2_full","diarization_mode":"none",
                         "image_ids":{"api":sha("3"),"worker":sha("3"),"native-asr":sha("4")},"compose_sha256":"2"*64}}
 
@@ -74,3 +81,23 @@ class CutoverTests(unittest.TestCase):
             bad=copy.deepcopy(r);bad["qualification"][field]=value
             with self.subTest(field=field),self.assertRaises(ValueError):
                 assess(bad)
+
+    def test_real_backup_and_new_quality_reports_required(self):
+        for section,key in (("backup","live_snapshot"),("backup","backup_object_inventory_verified"),
+                            ("qualification","embedded_provenance_verified"),("qualification","meeting_quality_qualified"),
+                            ("qualification","overlap_quality_qualified")):
+            r=receipt();r[section][key]=False
+            self.assertIn(key,assess(r)["blockers"])
+        for section,key,value in (
+            ("backup","captured_at_utc","2026-12-24T09:59:59Z"),
+            ("backup","restored_at_utc","2026-12-24T10:31:00Z"),
+            ("backup","source_compose_sha256","f"*64),
+            ("backup","source_volumes",{"db-data":"wrong"}),
+            ("qualification","native_provenance_sha256","not-a-digest"),
+            ("observed","observed_at_utc","2026-12-24T10:30:00+00:00"),
+        ):
+            r=receipt();r[section][key]=value
+            with self.subTest(section=section,key=key), self.assertRaises(ValueError):
+                assess(r)
+        r=receipt();del r["qualification"]["overlap_report_sha256"]
+        with self.assertRaises(ValueError):assess(r)

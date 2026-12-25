@@ -1,0 +1,13 @@
+# Research host only, CPython 3.12 x86_64/ARM64. These are never installed in runtime images.
+# --no-deps: the metric imports only indicnlp.normalize; docs/training dependencies are not used.
+voi-oiwer==0.1.5 \
+    --hash=sha256:b088792d877b635bb2461c20d780c44f59858dda5db0f3e5423c128e6fe935ce \
+    --hash=sha256:3e4932fbd24ce31a97a649a7cdebd200cca63343e4670fa9a994009580aeb0fe
+indic-nlp-library==0.92 \
+    --hash=sha256:6cbc38886184e94f71c9a59e7448a9cae086c7cb222ffd9aef6fd74ea0daf895
+pyarrow==25.0.1 \
+    --hash=sha256:4340f0ba6c1d2e13f21658de1d7c662ca2545018568d0030a1e9afca159d87e3 \
+    --hash=sha256:5389cdf79447ed1515c9e31620e6e1e2302249564d603f2ad727d4f6d313e4c3
+numpy==2.5.5 \
+    --hash=sha256:a0750f2156d53446caca85663d0b65d67214e1664b9050454a731ea1418d176a \
+    --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507
