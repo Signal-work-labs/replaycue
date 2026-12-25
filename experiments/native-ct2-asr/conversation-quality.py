@@ -77,9 +77,13 @@ def monsoon(assets):
 
 def reject_reason(e):
     """A fixed error label only; never transcript or audio content."""
-    m = re.search(r"native ASR failed: ([a-z][a-z _-]{0,48})\s*$", str(e))
+    m = re.search(r"^native ASR failed: ([A-Za-z][A-Za-z0-9 _:.()/-]{0,60})$", str(e), re.M)
     if m:
         return m.group(1)
+    if isinstance(e, RuntimeError):
+        # fleurs-eval raises RuntimeError(stderr) on a non-zero exit; empty
+        # stderr means the process died without reporting, e.g. OOM-killed.
+        return "exit without message" if not str(e).strip() else "exit with other output"
     if isinstance(e, json.JSONDecodeError):
         return "unparsable output"
     if isinstance(e, AssertionError):

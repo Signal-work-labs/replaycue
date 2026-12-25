@@ -29,7 +29,9 @@ class DiarizationScorerTests(unittest.TestCase):
 
     def test_reject_reason_keeps_only_fixed_labels(self):
         self.assertEqual(reason(RuntimeError("native ASR failed: invalid word")),"invalid word")
-        self.assertEqual(reason(RuntimeError("native ASR failed: कुछ text")),"RuntimeError")
+        self.assertEqual(reason(RuntimeError("native ASR failed: कुछ text")),"exit with other output")
+        self.assertEqual(reason(RuntimeError("")),"exit without message")
+        self.assertEqual(reason(RuntimeError("warn\nnative ASR failed: Deadline exceeded (180s)")),"Deadline exceeded (180s)")
         self.assertEqual(reason(AssertionError("monsoon-0001.wav")),"eval check failed")
         self.assertEqual(reason(ValueError("empty hypothesis")),"empty hypothesis")
 
