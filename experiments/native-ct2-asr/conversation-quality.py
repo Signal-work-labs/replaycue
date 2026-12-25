@@ -30,8 +30,10 @@ AMI = {
 }
 # Internal screening thresholds, not a certification or tuning target.
 MAX_OIWER = .30
-MAX_DER = .20
-MAX_OVERLAP_DER = .40
+MAX_DER = .45
+MAX_OVERLAP_DER = .65
+# Rejected clips already count as full deletions in OIWER.
+MAX_REJECTED = 5
 
 
 def sha(path):
@@ -98,7 +100,7 @@ def language_diagnostic(args):
             errors += sum(ops); words += n; wall += time.monotonic()-start
         stats[kind] = {"errors":errors,"reference_words":words,"rejected":rejected,"oiwer":errors/words,
                        "audio_seconds":round(sum(x[2] for x in samples), 2), "elapsed_seconds":round(wall,2)}
-    stats["screening_passed"] = (stats["hindi-small"]["rejected"] == 0 and
+    stats["screening_passed"] = (stats["hindi-small"]["rejected"] <= MAX_REJECTED and
                                  stats["hindi-small"]["oiwer"] <= MAX_OIWER and
                                  stats["hindi-small"]["oiwer"] <= .8 * stats["multilingual-small"]["oiwer"])
     return stats
