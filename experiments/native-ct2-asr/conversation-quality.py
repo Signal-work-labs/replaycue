@@ -75,6 +75,20 @@ def monsoon(assets):
     return out
 
 
+def reject_reason(e):
+    """A fixed error label only; never transcript or audio content."""
+    m = re.search(r"native ASR failed: ([a-z][a-z _-]{0,48})\s*$", str(e))
+    if m:
+        return m.group(1)
+    if isinstance(e, json.JSONDecodeError):
+        return "unparsable output"
+    if isinstance(e, AssertionError):
+        return "eval check failed"
+    if isinstance(e, ValueError) and str(e) == "empty hypothesis":
+        return "empty hypothesis"
+    return type(e).__name__
+
+
 def language_diagnostic(args):
     from voi_oiwer import oiwer
     native = runpy.run_path(str(HERE/"fleurs-eval.py"))["native"]
@@ -82,6 +96,7 @@ def language_diagnostic(args):
     stats = {}
     for kind,model in (("multilingual-small",args.baseline),("hindi-small",args.specialized)):
         errors=words=rejected=0
+        reasons={}
         wall=0.
         for file, lattice, duration in samples:
             start=time.monotonic()
@@ -90,16 +105,18 @@ def language_diagnostic(args):
                 hypothesis = "".join(w["word"] for w in out["words"])
                 if not hypothesis.strip():
                     raise ValueError("empty hypothesis")
-            except Exception:
+            except Exception as e:
                 # Full reference deletions, never remove failed clips.
                 hypothesis = ""
                 rejected += 1
+                reasons[reject_reason(e)] = reasons.get(reject_reason(e), 0) + 1
             _,_,_,_,ops,n,*_ = oiwer(hypothesis,lattice,"hindi")
             if n <= 0:
                 raise ValueError("invalid reference word count")
             errors += sum(ops); words += n; wall += time.monotonic()-start
         stats[kind] = {"errors":errors,"reference_words":words,"rejected":rejected,"oiwer":errors/words,
-                       "audio_seconds":round(sum(x[2] for x in samples), 2), "elapsed_seconds":round(wall,2)}
+                       "audio_seconds":round(sum(x[2] for x in samples), 2), "elapsed_seconds":round(wall,2),
+                       "reject_reasons":reasons}
     stats["screening_passed"] = (stats["hindi-small"]["rejected"] <= MAX_REJECTED and
                                  stats["hindi-small"]["oiwer"] <= MAX_OIWER and
                                  stats["hindi-small"]["oiwer"] <= .8 * stats["multilingual-small"]["oiwer"])
