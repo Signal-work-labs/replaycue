@@ -12,6 +12,10 @@ namespace rc {
 constexpr std::size_t hindi_eot = 50257;
 constexpr std::size_t hindi_first_timestamp = 50364;
 constexpr std::size_t hindi_last_timestamp = 51864;
+// The terminal marker often lands a few ticks past the end of a VAD-cut clip
+// (0.07 s observed on real conversational speech). It is only a cross-check:
+// word timing comes from alignment, which stays bounded by the clip.
+constexpr double hindi_terminal_overshoot = .5;
 
 // CT2's no-timestamp prompt does not mask timestamps. The pinned model emits
 // text plus a terminal timestamp and sometimes identical adjacent timestamp
@@ -40,9 +44,12 @@ inline std::optional<double> take_hindi_terminal_timestamp(
       throw std::invalid_argument("unexpected Hindi generated special token ID " +
                                   std::to_string(id));
     const double timestamp = double(id - hindi_first_timestamp) / 50.0;
-    // Timestamp tokens are 20 ms ticks; use the existing alignment tolerance.
-    if (timestamp <= previous || timestamp > clip_seconds + .04)
-      throw std::invalid_argument("Hindi timestamp outside clip or reversed");
+    if (timestamp <= previous)
+      throw std::invalid_argument("Hindi timestamp reversed");
+    // Timestamp tokens are 20 ms ticks; interior markers use the existing
+    // alignment tolerance, the terminal one the observed overshoot bound.
+    if (timestamp > clip_seconds + (i + 1 == ids.size() ? hindi_terminal_overshoot : .04))
+      throw std::invalid_argument("Hindi timestamp outside clip");
     saw_timestamp = true;
     if (i + 1 == ids.size()) {
       end = timestamp;
