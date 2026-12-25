@@ -32,8 +32,7 @@ AMI = {
 MAX_OIWER = .30
 MAX_DER = .45
 MAX_OVERLAP_DER = .65
-# Rejected clips already count as full deletions in OIWER.
-MAX_REJECTED = 5
+MAX_REJECTED = 0
 
 
 def sha(path):
