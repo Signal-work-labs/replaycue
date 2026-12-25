@@ -113,7 +113,7 @@ int main(int argc,char**argv){
   SherpaOnnxOfflineSpeakerDiarizationConfig cfg{};
   cfg.segmentation.pyannote.model=argv[1];cfg.segmentation.num_threads=2;cfg.segmentation.provider="cpu";
   cfg.embedding.model=argv[2];cfg.embedding.num_threads=2;cfg.embedding.provider="cpu";
-  cfg.clustering.num_clusters=-1;cfg.clustering.threshold=.5f;cfg.min_duration_on=.2f;cfg.min_duration_off=.2f;
+  cfg.clustering.num_clusters=-1;cfg.clustering.threshold=1.0f;cfg.min_duration_on=.2f;cfg.min_duration_off=.2f;
   std::unique_ptr<const SherpaOnnxOfflineSpeakerDiarization,decltype(&SherpaOnnxDestroyOfflineSpeakerDiarization)> diar(SherpaOnnxCreateOfflineSpeakerDiarization(&cfg),SherpaOnnxDestroyOfflineSpeakerDiarization);
   check(diar&&SherpaOnnxOfflineSpeakerDiarizationGetSampleRate(diar.get())==rate,"diarization init");
   std::unique_ptr<Embed,decltype(&SherpaOnnxDestroySpeakerEmbeddingExtractor)> emb(SherpaOnnxCreateSpeakerEmbeddingExtractor(&cfg.embedding),SherpaOnnxDestroySpeakerEmbeddingExtractor);
