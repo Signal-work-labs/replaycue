@@ -95,7 +95,7 @@ function ImportCard({ item, revision, onRetry }: {
           <p className="meta">{item.source.replaceAll("_", " ")} · {fmtDate(item.created_at)}</p>
         </div>
         <div className="import-actions">
-          <StatusTag status={item.status} />
+          <StatusTag status={item.transcription_status === "partial" ? "partial" : item.status} />
           {item.can_retry && (
             <button type="button" className="btn primary" disabled={retrying} onClick={() => void retry()}>
               {retrying ? "Queuing…" : "Retry import"}

@@ -146,7 +146,7 @@ export function OverviewPage() {
                               </Link>
                               <span className="sub">{call.source}</span>
                             </td>
-                            <td><StatusTag status={call.status} /></td>
+                            <td><StatusTag status={call.transcription_status === "partial" ? "partial" : call.status} /></td>
                             <td className="mono">{call.score ?? "—"}</td>
                             <td className="meta hide-sm">{fmtDate(call.created_at)}</td>
                           </tr>

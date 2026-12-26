@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from . import trackers
-from .models import CallReport, Segment, Transcript, UNVERIFIED_SPEAKER
+from .models import AudioGap, CallReport, Segment, Transcript, UNVERIFIED_SPEAKER
 
 POOL_MAX_SIZE = 10  # per process; FastAPI's threadpool waits for a free connection beyond this
 _pools: dict[str, ConnectionPool] = {}
@@ -804,7 +804,7 @@ def complete_job(
 def load_transcript(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> tuple[Transcript, dict[str, Any]] | None:
     """The stored transcript of a call in this org, plus its row (status, external_id, rep_speaker)."""
     call = conn.execute(
-        "SELECT id, external_id, status, rep_speaker, duration_s FROM calls WHERE id = %s AND org_id = %s", (call_id, org_id)
+        "SELECT id, external_id, status, rep_speaker, duration_s, stats FROM calls WHERE id = %s AND org_id = %s", (call_id, org_id)
     ).fetchone()
     if call is None:
         return None
@@ -812,7 +812,9 @@ def load_transcript(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> tu
         "SELECT idx, start_s, speaker, text FROM segments WHERE call_id = %s ORDER BY idx", (call_id,)
     ).fetchall()
     segments = [Segment(r["idx"], r["start_s"], r["speaker"], r["text"]) for r in rows]
-    return Transcript(call["external_id"] or str(call_id), segments, media_duration_s=call["duration_s"]), call
+    gaps = [AudioGap(g["start_s"], g["end_s"]) for g in (call["stats"] or {}).get("unclear_audio", [])]
+    return Transcript(call["external_id"] or str(call_id), segments, media_duration_s=call["duration_s"],
+                      unclear_audio=gaps), call
 
 
 def replace_analysis(
@@ -897,6 +899,7 @@ def list_imports(
     where, params = _call_filters(org_id, None, status)
     return conn.execute(
         "SELECT c.id, c.external_id, c.source, c.status, c.created_at, c.import_failure_code AS failure_code,"
+        " c.stats->>'transcription_status' AS transcription_status,"
         " c.status = 'failed' AND c.source = 'zoom' AND c.recording_key IS NULL"
         " AND c.import_failure_code IS NOT DISTINCT FROM 'source_unavailable' AS needs_fresh_source,"
         " COALESCE(c.source_ref LIKE 'zoom-recording:%%', false) AS can_resume_from_zoom,"
@@ -969,6 +972,7 @@ def export_rows(conn: psycopg.Connection, org_id: UUID, query: str | None = None
         params.append(tracker_pattern)
     return conn.execute(
         "SELECT c.id, c.external_id, c.created_at, c.source, c.status, c.duration_s,"
+        " c.stats->>'transcription_status' AS transcription_status, c.stats->'unclear_audio' AS unclear_audio,"
         " i.severity, i.kind, i.title, i.detail, i.evidence"
         " FROM calls c LEFT JOIN insights i ON i.call_id = c.id"
         f" WHERE {' AND '.join(where)} ORDER BY c.created_at, c.id, i.idx",
@@ -1084,6 +1088,7 @@ def list_calls(
         params.append(tracker_pattern)
     return conn.execute(
         "SELECT c.id, c.external_id, c.source, c.status, c.duration_s, c.created_at, c.rep_speaker,"
+        " c.stats->>'transcription_status' AS transcription_status,"
         " (c.stats->>'score')::int AS score, count(i.*) AS insight_count,"
         " count(i.*) FILTER (WHERE i.severity = 'high') AS high_count,"
         " count(i.*) FILTER (WHERE i.severity = 'medium') AS medium_count"
@@ -1186,6 +1191,8 @@ def get_call(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> dict[str,
         "duration_s": call["duration_s"],
         "speakers": list(dict.fromkeys(s["speaker"] for s in segments)),
         "speaker_attribution": "unverified" if any(s["speaker"] == UNVERIFIED_SPEAKER for s in segments) else None,
+        "transcription_status": (call["stats"] or {}).get("transcription_status"),
+        "unclear_audio": (call["stats"] or {}).get("unclear_audio", []),
         "talk_share": call["talk_share"],
         "summary": call["summary"],
         "stats": call["stats"],

@@ -454,7 +454,7 @@ export function CallsPage() {
                           <span className="sub">{c.source}</span>
                         </td>
                         <td>
-                          <StatusTag status={c.status} />
+                          <StatusTag status={c.transcription_status === "partial" ? "partial" : c.status} />
                         </td>
                         <td className="hide-sm mono">{c.duration_s == null ? "–" : fmtTime(c.duration_s)}</td>
                         <td>

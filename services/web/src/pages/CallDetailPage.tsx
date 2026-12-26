@@ -370,6 +370,13 @@ export function CallDetailPage() {
   }
   if (!call) return <p className="meta">Loading…</p>;
 
+  const gaps = call.unclear_audio ?? [];
+  const partialTranscript = call.transcription_status === "partial" || gaps.length > 0;
+  const transcriptRows = [
+    ...filteredSegments.map(segment => ({ kind: "line" as const, start: segment.start_s, segment })),
+    ...gaps.map((gap,index) => ({ kind: "gap" as const, start: gap.start_s, gap, index })),
+  ].sort((a,b) => a.start-b.start || Number(a.kind === "line")-Number(b.kind === "line"));
+  const preciseTime = (seconds: number) => `${fmtTime(Math.floor(seconds))}.${String(Math.floor((seconds%1)*1000+1e-6)).padStart(3,"0")}`;
   const speakers = call.speakers || [];
   const spkIndex = (name: string) => Math.max(0, speakers.indexOf(name)) % 2;
   const spkVar = (name: string) => (spkIndex(name) === 0 ? "var(--spk-a)" : "var(--spk-b)");
@@ -648,7 +655,7 @@ export function CallDetailPage() {
         <div className="call-review-heading">
           <h1>{call.call_id || shortId(call.id)}</h1>
           <div className="call-review-meta">
-            <StatusTag status={call.status} />
+            <StatusTag status={partialTranscript ? "partial" : call.status} />
             <Chip severity="info">{call.source}</Chip>
             <span className="meta">
               {call.duration_s == null ? "Length unknown" : fmtTime(call.duration_s)}
@@ -705,7 +712,7 @@ export function CallDetailPage() {
       ) : (
         <>
         {searchParams.get("first") === "1" && <section className="panel first-call-ready">
-          <div><h2>Your first call is ready</h2><p>Choose an evidence quote to jump to the exact line in the transcript.</p></div>
+          <div><h2>{partialTranscript ? "Your first call has a partial transcript" : "Your first call is ready"}</h2><p>{partialTranscript ? "Review the marked unclear audio before relying on the transcript." : "Choose an evidence quote to jump to the exact line in the transcript."}</p></div>
           <Link className="btn" to="/reviews">Open Review Inbox</Link>
         </section>}
         <div className={`call-workspace call-review${expanded ? " expanded" : ""}`}>
@@ -715,6 +722,10 @@ export function CallDetailPage() {
               <h2 className="call-rail-heading">Recording &amp; transcript</h2>
               <span className="call-panel-note">{call.segments.length} {call.segments.length === 1 ? "line" : "lines"}</span>
             </div>
+            {partialTranscript && <div className="partial-transcript-notice" role="status">
+              <strong>Partial transcript</strong>
+              <p>{gaps.length} unclear {gaps.length === 1 ? "interval" : "intervals"}. Uncertain words were not guessed. Select a marker to listen to the original audio.</p>
+            </div>}
             <div className="stage-head no-print">
               <div className="seg-ctl" role="group" aria-label="Stage view">
                 <button
@@ -811,16 +822,25 @@ export function CallDetailPage() {
             {stageTab === "summary" ? (
               <div className="summary-preview">
                 <h3>
-                  <SparklesIcon /> AI Call Summary
+                  <SparklesIcon /> {partialTranscript ? "Transcript status" : "AI Call Summary"}
                 </h3>
                 <p>{call.summary || "No summary generated for this call yet."}</p>
               </div>
             ) : (
               <div className="transcript-cards" tabIndex={0} aria-label="Transcript">
-                {filteredSegments.length === 0 ? (
+                {transcriptRows.length === 0 ? (
                   <p className="empty">No transcript lines match your search.</p>
                 ) : (
-                  filteredSegments.map((s) => {
+                  transcriptRows.map((row) => {
+                    if (row.kind === "gap") return <div key={`gap-${row.index}`} className="seg-card unclear-audio-card" role="note">
+                      <div className="seg-card-top">
+                        <button type="button" className="ts" aria-label={`Listen to unclear audio at ${preciseTime(row.gap.start_s)}`} disabled={!call.recording_link}
+                          onClick={() => { selectRange(null); jump(-1,row.gap.start_s,true,false); }}>{preciseTime(row.gap.start_s)} – {preciseTime(row.gap.end_s)}</button>
+                        <strong>Unclear audio</strong>
+                      </div>
+                      <div className="seg-body">[Untranscribed interval — listen to the recording]</div>
+                    </div>;
+                    const s = row.segment;
                     const segComments = call.comments.filter((c) => c.segment_id === s.id);
                     const isPicked = Boolean(sel && s.id >= sel.from && s.id <= sel.to);
                     const isHit = hitSegId === s.id;

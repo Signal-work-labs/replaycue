@@ -8,7 +8,7 @@ import stat
 import time
 
 from .. import asr_wire as wire
-from ..models import Segment, Transcript
+from ..models import AudioGap, Segment, Transcript
 from ..registry import register
 from .whisper_asr import merge_channels, split_on_pauses
 
@@ -21,6 +21,7 @@ class DirectCT2ASR:
     _max_duration = wire.MAX_DURATION
     _deadline_s = 900
     _diarized = False
+    _allow_partial = False
 
     def __init__(self, *, socket_path: str, diarization: str = "", **_: object):
         if diarization != ("sherpa" if self._diarized else ""):
@@ -61,7 +62,8 @@ class DirectCT2ASR:
                     result = wire.receive_json(conn, deadline)
             except OSError as exc:
                 raise RuntimeError("isolated ASR connection failed") from exc
-        stereo, words = wire.validate_result(result, max_duration=self._max_duration, diarization=self._diarized)
+        stereo, words = wire.validate_result(result, max_duration=self._max_duration, diarization=self._diarized,
+                                             allow_partial=self._allow_partial)
         if self._diarized and not stereo:
             # Preserve changes of anonymous speaker even across very short
             # pauses. Unknown words remain in the transcript, not reassigned.
@@ -77,6 +79,20 @@ class DirectCT2ASR:
                         for i, (start, speaker, parts) in enumerate(turns)]
             return Transcript(call_id=call_id, segments=segments, stereo=False,
                               media_duration_s=float(result["duration_seconds"]))
+        gaps = [AudioGap(g["start"], g["end"]) for g in result.get("unclear_audio", [])]
+        if gaps:
+            # Do not merge a transcript turn across an explicit uncertain interval.
+            parts = [[]]
+            index = 0
+            for w in words:
+                while index < len(gaps) and w["start"] >= gaps[index].end_s-.002:
+                    parts.append([])
+                    index += 1
+                parts[-1].append((w["start"], w["end"], w["word"]))
+            turns = [turn for part in parts for turn in split_on_pauses(part, max_turn_s=20.0)]
+            segments = merge_channels([("Speaker 1", turns)])
+            return Transcript(call_id=call_id, segments=segments, stereo=False,
+                              media_duration_s=float(result["duration_seconds"]), unclear_audio=gaps)
         channels = {"Speaker 1": [], "Speaker 2": []}
         for w in words:
             channels[w["speaker"]].append((w["start"], w["end"], w["word"]))
@@ -103,6 +119,7 @@ class NativeLongASR(DirectCT2ASR):
 class NativeFullASR(DirectCT2ASR):
     """Eight-hour qualification protocol; normalized disk spool, renewable DB lease."""
     name = "native_ct2_full"
+    _allow_partial = True
     _magic = wire.FULL_MAGIC
     _max_upload = wire.LONG_MAX_UPLOAD
     _max_duration = wire.FULL_MAX_DURATION
@@ -115,3 +132,4 @@ class NativeDiarizedASR(NativeFullASR):
     name = "native_ct2_diarized"
     _magic = wire.DIARIZED_MAGIC
     _diarized = True
+    _allow_partial = False

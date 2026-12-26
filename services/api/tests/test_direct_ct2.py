@@ -206,3 +206,49 @@ def test_diarized_provider_keeps_short_speaker_changes_and_unknown_words():
             assert not t.is_alive() and not errors
             assert not actual.stereo and actual.duration_s==10
             assert [(s.speaker,s.text) for s in actual.segments]==[("Speaker 1","first"),("Speaker 2","second"),("Speaker 1","third"),("Unknown speaker","uncertain")]
+
+
+def test_version3_partial_response_is_explicit_and_fail_closed():
+    import pytest
+    valid = {"version":3,"duration_seconds":10,"stereo":False,
+             "words":[{"speaker":"Speaker 1","start":1.0,"end":1.2,"word":" Hello"},
+                      {"speaker":"Speaker 1","start":4.0,"end":4.3,"word":" Again"}],
+             "unclear_audio":[{"start":2.0,"end":2.82}]}
+    assert wire.validate_result(valid,allow_partial=True)[1]==valid["words"]
+    with pytest.raises(ValueError): wire.validate_result(valid)
+    with pytest.raises(ValueError): wire.validate_result(valid,allow_partial=True,diarization=True)
+    for bad in ([],[{"start":1.1,"end":2.0}],[{"start":2.0,"end":6.0}],
+                [{"start":2.0,"end":3.0},{"start":2.9,"end":3.1}],
+                [{"start":float('nan'),"end":3.0}],[{"start":2.0,"end":True}],
+                [{"start":2.0,"end":2.82,"word":"invented"}]):
+        with pytest.raises(ValueError): wire.validate_result({**valid,"unclear_audio":bad},allow_partial=True)
+    with pytest.raises(ValueError): wire.validate_result({**valid,"stereo":True},allow_partial=True)
+    with pytest.raises(ValueError): wire.validate_result({**valid,"words":[]},allow_partial=True)
+    with pytest.raises(ValueError): wire.validate_result({**valid,"version":1},allow_partial=True)
+
+
+def test_native_full_provider_keeps_gap_separate_from_words():
+    from callsight.models import AudioGap
+    with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+        path=str(Path(temp)/"s");recording=Path(temp)/"local.wav";recording.write_bytes(b"fixture")
+        response={"version":3,"duration_seconds":5,"stereo":False,
+                  "words":[{"speaker":"Speaker 1","start":1.0,"end":1.2,"word":" Hello"},
+                           {"speaker":"Speaker 1","start":1.9,"end":2.3,"word":" Again"}],
+                  "unclear_audio":[{"start":1.3,"end":1.8}]}
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server:
+            server.bind(path);server.listen(1);server.settimeout(5)
+            errors=[]
+            def respond():
+                try:
+                    conn,_=server.accept()
+                    with conn:
+                        deadline=time.monotonic()+5
+                        assert wire.HEADER.unpack(wire.read_exact(conn,wire.HEADER.size,deadline))==(wire.FULL_MAGIC,b"WAV ",7)
+                        assert wire.read_exact(conn,7,deadline)==b"fixture"
+                        wire.require_eof(conn,deadline);wire.send_json(conn,response,deadline)
+                except BaseException as e: errors.append(e)
+            thread=threading.Thread(target=respond,daemon=True);thread.start()
+            actual=create_worker_asr(Settings(asr_provider="native_ct2_full",direct_ct2_socket=path)).transcribe(str(recording),"test")
+            thread.join(6);assert not thread.is_alive() and not errors
+            assert actual.unclear_audio==[AudioGap(1.3,1.8)] and actual.duration_s==5
+            assert [s.text for s in actual.segments]==["Hello","Again"]

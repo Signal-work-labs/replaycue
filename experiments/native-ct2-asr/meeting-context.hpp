@@ -10,6 +10,14 @@
 namespace rc {
 using Span = std::pair<int, int>;
 struct Chunk { int start, end, core_start, core_end; };
+struct UnclearInterval { double start, end; };
+constexpr std::size_t max_unclear_intervals = 256;
+// Only an isolated, bounded owned core may become an explicit gap. A chunk
+// involved in a seam, an invalid timestamp or an ambiguous long span fails.
+inline bool can_mark_unclear(Chunk c, int previous_end, int next_start, int sample_rate) {
+  return c.start==c.core_start && c.end==c.core_end && c.start>=0 &&
+         c.end>c.start && c.end-c.start<=3*sample_rate && previous_end<=c.start && next_start>=c.end;
+}
 inline std::vector<Span> group_brief_speech(std::vector<Span> spans, int sample_rate, int max_clip_samples) {
   const int brief = 3*sample_rate, gap = 4*sample_rate;
   const int unavailable = std::numeric_limits<int>::max();

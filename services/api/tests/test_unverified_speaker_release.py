@@ -29,3 +29,16 @@ def test_explicit_text_speaker_analysis_is_unchanged():
                                                       Segment(1, 10, "Priya", "Thanks")]), settings=Settings())
     assert report.speakers == ["Alex", "Priya"]
     assert "score" in report.stats and report.talk_share
+
+
+def test_partial_transcript_metadata_and_unverified_words_remain_separate():
+    from callsight.models import AudioGap
+    source=Transcript("partial",[Segment(0,1,"Speaker 1","First"),Segment(1,3,"Speaker 1","Last")],
+                      media_duration_s=5,unclear_audio=[AudioGap(1.3,2.1)])
+    t=without_speaker_attribution(source)
+    assert t.unclear_audio==source.unclear_audio and [s.text for s in t.segments]==["First","Last"]
+    with patch("callsight.service.build_llm",side_effect=AssertionError("no role guessing")):
+        report=analyze_transcript(t,settings=Settings())
+    assert report.stats=={"speaker_attribution":"unverified","transcription_status":"partial",
+                          "unclear_audio":[{"start_s":1.3,"end_s":2.1}]}
+    assert report.summary.startswith("Partial transcript.") and report.talk_share=={}

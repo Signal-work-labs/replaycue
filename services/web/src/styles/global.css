@@ -2465,3 +2465,5 @@ dialog.confirm-dialog .dialog-actions {
   .seg-ctl button[aria-pressed="true"],
   .tabs .tab[aria-selected="true"] { background: var(--raised-hi); color: var(--text); }
 }
+
+.status.st-partial { background: var(--medium-soft); color: var(--medium); border: 1px solid var(--medium); }

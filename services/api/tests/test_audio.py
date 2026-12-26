@@ -275,3 +275,32 @@ def test_native_full_upload_never_publishes_channel_names_or_rep_metrics(monkeyp
     assert client.get(f"/v1/calls/{call_id}/follow-up").status_code == 409
     r = client.post(f"/v1/calls/{call_id}/reanalyze")
     assert r.status_code == 200 and r.json()["stats"] == call["stats"]
+
+
+@pytest.mark.skipif(not (DB_URL and S3), reason="needs disposable test DB and S3")
+def test_native_partial_upload_reanalysis_and_csv_preserve_explicit_gap(monkeypatch,client):
+    from callsight.models import AudioGap
+    monkeypatch.setenv("CALLSIGHT_S3_ENDPOINT",S3)
+    monkeypatch.setenv("CALLSIGHT_S3_ACCESS_KEY",os.environ["CALLSIGHT_TEST_S3_ACCESS_KEY"])
+    monkeypatch.setenv("CALLSIGHT_S3_SECRET_KEY",os.environ["CALLSIGHT_TEST_S3_SECRET_KEY"])
+    monkeypatch.setenv("CALLSIGHT_ASR_PROVIDER","native_ct2_full")
+    class PartialFixture:
+        name="native_ct2_full"
+        def transcribe(self,source,call_id):
+            return Transcript(call_id,[Segment(0,1,"Speaker 1","First"),Segment(1,4,"Speaker 1","Last")],
+                              media_duration_s=8,unclear_audio=[AudioGap(2.0,2.82)])
+    r=upload("partial.wav",b"fixture",client=client,call_id="partial-fixture")
+    assert r.status_code==202
+    call_id=r.json()["id"]
+    assert worker.process_one(Settings.from_env(),PartialFixture())
+    detail=client.get(f"/v1/calls/{call_id}").json()
+    assert detail["status"]=="done" and detail["transcription_status"]=="partial"
+    assert detail["unclear_audio"]==[{"start_s":2.0,"end_s":2.82}]
+    assert detail["summary"].startswith("Partial transcript.") and detail["rep_speaker"] is None
+    assert [s["text"] for s in detail["segments"]]==["First","Last"]
+    row=next(c for c in client.get("/v1/calls",params={"q":"partial-fixture"}).json() if c["id"]==call_id)
+    assert row["transcription_status"]=="partial"
+    reanalyzed=client.post(f"/v1/calls/{call_id}/reanalyze").json()
+    assert reanalyzed["stats"]==detail["stats"] and reanalyzed["unclear_audio"]==detail["unclear_audio"]
+    csv=client.get("/v1/export/calls.csv",params={"q":"partial-fixture"}).text
+    assert "transcription_status,unclear_audio_intervals" in csv and "2.000-2.820s unclear audio" in csv

@@ -107,16 +107,24 @@ def analyze(
     scorecard_weights: Mapping[str, int] | None = None,
     scorecard_playbook: Mapping[str, object] | None = None,
 ) -> CallReport:
-    if transcript.speaker_attribution_unverified:
+    if transcript.speaker_attribution_unverified or transcript.unclear_audio:
         # Competitor name matching is independent of speaker role; all role-based
         # scores, insights, playbooks and LLM role guesses remain unavailable.
         mentions = [i for a in analyzers if getattr(a, "name", None) == "competitors"
                     for i in a.analyze(transcript)]
+        stats = {"speaker_attribution": "unverified"}
+        if transcript.unclear_audio:
+            stats.update(transcription_status="partial", unclear_audio=[
+                {"start_s": g.start_s, "end_s": g.end_s} for g in transcript.unclear_audio])
+            summary = ("Partial transcript. Some audio could not be confidently transcribed; "
+                       "review the marked unclear intervals in the original recording. "
+                       "Speaker identities are unverified and speaker-specific analysis is unavailable.")
+        else:
+            summary = ("Transcription complete. Speaker identities are unverified; "
+                       "speaker-specific analysis is unavailable. Review the timestamped transcript.")
         return CallReport(call_id=transcript.call_id, duration_s=transcript.duration_s,
-                          speakers=transcript.speakers, talk_share={},
-                          summary=("Transcription complete. Speaker identities are unverified; "
-                                   "speaker-specific analysis is unavailable. Review the timestamped transcript."),
-                          insights=mentions, stats={"speaker_attribution": "unverified"})
+                          speakers=transcript.speakers, talk_share={}, summary=summary,
+                          insights=mentions, stats=stats)
     insights: list[Insight] = []
     for analyzer in analyzers:
         insights.extend(analyzer.analyze(transcript))

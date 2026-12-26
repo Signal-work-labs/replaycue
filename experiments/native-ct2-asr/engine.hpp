@@ -515,7 +515,7 @@ class Engine {
     if (multilingual && lang != "auto") tokenizer.language_id(lang);
     else if (!multilingual) require(lang == "en", "English-only model requires en");
   }
-  std::vector<Word> words(const Samples& audio) {
+  std::vector<Word> words(const Samples& audio, std::vector<UnclearInterval>* unclear=nullptr) {
     auto probs = vad.probabilities(audio);
     auto ranges = spans(probs, audio.size());
     // Short pauses between words should not force separate language decisions.
@@ -535,21 +535,26 @@ class Engine {
     // Only a confidence-related rejection may trigger a single bounded alternate
     // plan for standard multilingual speech; no English or dedicated Hindi change.
     try {
-      return decode(audio, probs, ranges, false);
+      return decode(audio, probs, ranges, false, nullptr);
     } catch (const SpeechUncertain&) {
-      if (!model.is_multilingual() || tokenizer.hindi_terminal_tokens) throw;
-      return decode(audio, probs, group_brief_speech(ranges, rate, max_clip), true);
+      if (model.is_multilingual() && !tokenizer.hindi_terminal_tokens)
+        return decode(audio, probs, group_brief_speech(ranges, rate, max_clip), true, unclear);
+      if (!unclear) throw;
+      // Other models retain their original confidence policy. Only the typed
+      // gap fallback is enabled for a partial-capable mono V3 recording.
+      return decode(audio, probs, ranges, false, unclear);
     }
   }
 
  private:
   std::vector<Word> decode(const Samples& audio, const Samples& probs,
-                           const std::vector<Span>& ranges, bool recovery) {
+                           const std::vector<Span>& ranges, bool recovery, std::vector<UnclearInterval>* unclear) {
     auto plan = chunks(ranges, probs);
     std::vector<Word> out;
     int prev = 0;
     for (size_t chunk_index=0; chunk_index<plan.size(); ++chunk_index) {
-      auto c=plan[chunk_index];
+      const auto original=plan[chunk_index];
+      auto c=original;
       for (int attempt=0; attempt<3; ++attempt) {
       Samples clip(audio.begin() + c.start, audio.begin() + c.end);
       auto feats = features(clip);
@@ -618,7 +623,16 @@ class Engine {
         attempt=1;
         continue;
       }
-      if (uncertain) throw SpeechUncertain();
+      if (uncertain) {
+        const int next=chunk_index+1<plan.size()?plan[chunk_index+1].start:int(audio.size());
+        if (!unclear || !can_mark_unclear(original,prev,next,rate) ||
+            unclear->size()>=max_unclear_intervals) throw SpeechUncertain();
+        // Record the actual speech core, not the borrowed context. Never emit
+        // untrusted tokens, never lower the confidence gate, never infer silence.
+        unclear->push_back({double(original.start)/rate,double(original.end)/rate});
+        prev=original.end;
+        break;
+      }
       // Match the established Whisper Unicode-unit policy for scripts that
       // do not consistently use spaces. This is not linguistic segmentation.
       bool unicode_units = detected == "zh" || detected == "ja" || detected == "th" ||

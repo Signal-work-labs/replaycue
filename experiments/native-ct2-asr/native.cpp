@@ -404,7 +404,8 @@ StereoRelation stereo_relation(const fs::path& a, const fs::path& b, int hz, siz
 
 std::vector<Word> extended_words(const fs::path& path, int hz, size_t frames,
                                  Engine& engine, Clock::time_point deadline,
-                                 const std::optional<fs::path>& mix = std::nullopt) {
+                                 const std::optional<fs::path>& mix = std::nullopt,
+                                 std::vector<UnclearInterval>* unclear = nullptr) {
   std::vector<Word> all;
   int prev_end = 0;
   const uint64_t core_size = uint64_t(hz) * block_seconds;
@@ -423,9 +424,22 @@ std::vector<Word> extended_words(const fs::path& path, int hz, size_t frames,
     Samples().swap(input);
     if (confidence_diagnostics_enabled())
       std::fprintf(stderr,"RC_BLOCK start=%.3f end=%.3f core=%.3f\n",double(start)/hz,double(end)/hz,double(core)/hz);
-    auto words = engine.words(audio);
+    std::vector<UnclearInterval> block_unclear;
+    auto words = engine.words(audio,unclear ? &block_unclear : nullptr);
     require(Clock::now() < deadline, "extended inference deadline");
     double offset_s = double(start) / hz;
+    // Only publish a gap in the uniquely owned non-seam part of a block.
+    // Any uncertainty crossing the overlap between windows still fails closed.
+    if (unclear) for (auto gap:block_unclear) {
+      gap.start+=offset_s; gap.end+=offset_s;
+      double owned_start=double(core+(core?context_size:0))/hz;
+      double owned_end=double(std::min<uint64_t>(frames,core+core_size) -
+                        (core+core_size<frames?context_size:0))/hz;
+      require(gap.start>=owned_start && gap.end<=owned_end &&
+              unclear->size()<max_unclear_intervals &&
+              (unclear->empty() || unclear->back().end<=gap.start), "unclear audio crosses an inference seam");
+      unclear->push_back(gap);
+    }
     for (auto& w : words) { w.start += offset_s; w.end += offset_s; }
     int start_at = std::llround(double(start) * rate / hz);
     int end_at = std::llround(double(end) * rate / hz);
@@ -569,11 +583,16 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
   // Release the source PCM after each channel; preserve explicit channel
   // identity.
   std::vector<Word> words;
+  std::vector<UnclearInterval> unclear;
+  // V3 mono transcription only. Legacy V1/V2, true stereo and research V4
+  // remain strict; a multi-channel gap requires a distinct future contract.
+  const bool partial_allowed=limits.normalized && !limits.diarization && (n==1 || downmix);
   for (size_t i = 0; i < (downmix ? 1 : n); i++) {
     std::vector<Word> w;
     if (limits.extended) {
       w = extended_words(channel_path(i), hz, frames, engine, deadline,
-                         downmix ? std::optional<fs::path>(channel_path(1)) : std::nullopt);
+                         downmix ? std::optional<fs::path>(channel_path(1)) : std::nullopt,
+                         partial_allowed ? &unclear : nullptr);
     } else {
       auto audio = resample(channels[i], hz);
       Samples().swap(channels[i]);
@@ -589,6 +608,7 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
     }
     require(words.size() <= 100000, "word limit");
   }
+  if (words.empty() && !unclear.empty()) throw SpeechUncertain();
   if (words.empty()) throw NoSpeech();
   if(limits.diarization && (n==1 || downmix))
     diarize_words(words,channel_path(0),downmix ? std::optional<fs::path>(channel_path(1)) : std::nullopt,duration,deadline);
@@ -613,10 +633,24 @@ json transcribe(const fs::path& src, Engine& engine, const Limits& limits = {}) 
                     {"end", w.end},
                     {"word", w.text}});
   }
-  return {{"version", limits.diarization ? 2 : 1},
-          {"duration_seconds", duration},
-          {"stereo", n == 2 && !downmix},
-          {"words", rows}};
+  json result={{"version",limits.diarization?2:1},{"duration_seconds",duration},
+               {"stereo",n==2&&!downmix},{"words",rows}};
+  if (!unclear.empty()) {
+    json gaps=json::array(); size_t wi=0; double previous_end=0;
+    for (auto gap:unclear) {
+      // Round the same way as word timestamps; do not hide a collision.
+      double a=std::round(gap.start*1000)/1000;
+      double b=std::min(duration,std::round(gap.end*1000)/1000);
+      require(std::isfinite(a)&&std::isfinite(b)&&a>=previous_end&&a<b&&b<=duration&&b-a<=3.002,
+              "invalid unclear-audio interval");
+      while (wi<words.size()&&words[wi].end<=a+.002) ++wi;
+      require(wi==words.size()||words[wi].start>=b-.002,"unclear audio overlaps trusted words");
+      gaps.push_back({{"start",a},{"end",b}}); previous_end=b;
+    }
+    result["version"]=3;
+    result["unclear_audio"]=gaps;
+  }
+  return result;
 }
 void read_exact(int fd, void* ptr, size_t len, Clock::time_point deadline) {
   auto p = static_cast<unsigned char*>(ptr);

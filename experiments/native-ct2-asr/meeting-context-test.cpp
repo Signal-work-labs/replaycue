@@ -22,5 +22,10 @@ int main() {
   auto cap=retry_brief_speech({1000,1080,1000,1080},0,5000,rate,max_clip);
   assert(cap && cap->start==200 && cap->end==1880);
   assert(!retry_brief_speech({1000,1080,1000,1080},0,5000,rate,1000));
-  std::cout<<"Meeting context bounds: 12 checks passed\n";
+  assert(can_mark_unclear({600,680,600,680},400,900,rate));
+  assert(!can_mark_unclear({600,680,610,680},400,900,rate));
+  assert(!can_mark_unclear({600,1000,600,1000},400,1100,rate));
+  assert(!can_mark_unclear({600,680,600,680},601,900,rate));
+  assert(!can_mark_unclear({600,680,600,680},400,679,rate));
+  std::cout<<"Meeting context and explicit gap bounds: 17 checks passed\n";
 }

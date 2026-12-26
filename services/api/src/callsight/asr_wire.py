@@ -21,6 +21,7 @@ LONG_MAX_UPLOAD = 500 * 1024 * 1024
 LONG_MAX_DURATION = 7200
 FULL_MAX_DURATION = 8 * 3600
 MAX_WORDS = 100_000
+MAX_UNCLEAR_AUDIO = 256
 BLOCK = 64 * 1024
 ERRORS = {"invalid_recording", "no_speech", "unavailable"}
 
@@ -84,9 +85,9 @@ def receive_json(sock, deadline):
     return json.loads(data, object_pairs_hook=unique_pairs, parse_constant=reject_constant)
 
 
-def validate_result(payload, *, max_duration=MAX_DURATION, diarization=False):
+def validate_result(payload, *, max_duration=MAX_DURATION, diarization=False, allow_partial=False):
     """Validate evidence before handing it to the existing analysis pipeline."""
-    if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] not in (1, 2):
+    if not isinstance(payload, dict) or type(payload.get("version")) is not int or payload["version"] not in (1, 2, 3):
         raise ValueError("invalid ASR response version")
     if set(payload) == {"version", "error"} and isinstance(payload["error"], str) and payload["error"] in ERRORS:
         if payload["error"] == "no_speech":
@@ -94,7 +95,9 @@ def validate_result(payload, *, max_duration=MAX_DURATION, diarization=False):
         if payload["error"] == "invalid_recording":
             raise ValueError("recording rejected by isolated ASR")
         raise RuntimeError("isolated ASR unavailable")
-    if payload["version"] != (2 if diarization else 1) or set(payload) != {"version", "duration_seconds", "stereo", "words"}:
+    partial = payload["version"] == 3
+    expected_keys = {"version", "duration_seconds", "stereo", "words"} | ({"unclear_audio"} if partial else set())
+    if (partial and (not allow_partial or diarization)) or (not partial and payload["version"] != (2 if diarization else 1)) or set(payload) != expected_keys:
         raise ValueError("invalid ASR response shape")
     duration, stereo, words = payload["duration_seconds"], payload["stereo"], payload["words"]
     if type(duration) not in (int, float) or not 0 < duration <= max_duration:
@@ -119,4 +122,22 @@ def validate_result(payload, *, max_duration=MAX_DURATION, diarization=False):
             raise ValueError("unordered ASR timestamps")
         previous = (start, speaker)
         last[speaker] = end
+    if partial:
+        gaps = payload["unclear_audio"]
+        if stereo or not isinstance(gaps, list) or not 0 < len(gaps) <= MAX_UNCLEAR_AUDIO:
+            raise ValueError("invalid unclear-audio intervals")
+        previous_end = 0.0
+        wi = 0
+        for gap in gaps:
+            if not isinstance(gap, dict) or set(gap) != {"start", "end"}:
+                raise ValueError("invalid unclear-audio interval")
+            a, b = gap["start"], gap["end"]
+            if (type(a) not in (int, float) or type(b) not in (int, float) or
+                    not previous_end <= a < b <= duration or b-a > 3.002):
+                raise ValueError("invalid unclear-audio bounds")
+            while wi < len(words) and words[wi]["end"] <= a+.002:
+                wi += 1
+            if wi < len(words) and words[wi]["start"] < b-.002:
+                raise ValueError("unclear audio overlaps trusted words")
+            previous_end = b
     return stereo, words

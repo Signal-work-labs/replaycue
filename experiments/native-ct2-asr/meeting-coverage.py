@@ -21,6 +21,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 conv = runpy.run_path(str(HERE/'conversation-quality.py'))
 fleurs = runpy.run_path(str(HERE/'fleurs-eval.py'))
+wire = runpy.run_path(str(HERE.parents[1]/"services/api/src/callsight/asr_wire.py"))
 DURATION = 360
 TOLERANCE = 2.0
 REV = '722d8891643e1e4dc62cfd0d198fa05a1646c3cc'
@@ -120,15 +121,16 @@ def infer(args,clip):
         failures=[line for line in p.stderr.splitlines() if re.fullmatch(r"native ASR failed: [A-Za-z][A-Za-z0-9 _:.()/-]{0,60}",line)]
         raise RuntimeError(failures[-1] if failures else "native ASR failed: unclassified runtime failure")
     out=json.loads(p.stdout)
-    if out.get('version')!=1 or out.get('stereo') is not False or abs(out['duration_seconds']-DURATION)>.01:
+    if out.get('version') not in (1,3) or out.get('stereo') is not False or abs(out['duration_seconds']-DURATION)>.01:
         raise ValueError('invalid response shape')
+    wire["validate_result"](out, max_duration=DURATION, allow_partial=True)
     words=out['words']
     if not words or len(words)>100000 or not all(math.isfinite(w['start']) and math.isfinite(w['end']) and 0<=w['start']<=w['end']<=DURATION for w in words):
         raise ValueError('invalid timestamp or empty recording')
     if not all(a['end']<=b['start']+.002 for a,b in zip(words,words[1:])): raise ValueError('invalid timestamp ordering')
     pred=[((w['start']+w['end'])/2,t) for w in words for t in unit(w['word'])]
     if not pred: raise ValueError('empty hypothesis')
-    return pred
+    return pred, out.get("unclear_audio", [])
 
 
 def main():
@@ -139,16 +141,19 @@ def main():
     for n in ('assets','model','vad'):p.add_argument('--'+n,type=lambda s:Path(s).resolve(),required=True)
     args=p.parse_args();args.assets.mkdir(parents=True,exist_ok=True)
     annotations=conv['fetch'](conv['AMI']['annotation_url'],args.assets/'ami-annotations.zip',conv['AMI']['annotation_sha'])
-    all_ok=True
+    all_ok=True; all_complete=True
     for meeting,src_sha,clip_sha,expected in FIXTURES:
         if args.meeting and meeting!=args.meeting:continue
         clip=fixture(args.assets,meeting,src_sha,clip_sha);refs=reference(annotations,meeting,expected)
         begin=time.monotonic();reject=None
-        try:pred=infer(args,clip)
-        except Exception as e:pred=[];reject=conv['reject_reason'](e);all_ok=False
-        result=score(refs,pred);result.update(reject=reject,elapsed_seconds=round(time.monotonic()-begin,2))
+        try:pred,gaps=infer(args,clip)
+        except Exception as e:pred=[];gaps=[];reject=conv['reject_reason'](e);all_ok=False
+        if reject or gaps:all_complete=False
+        result=score(refs,pred);result.update(reject=reject,elapsed_seconds=round(time.monotonic()-begin,2),
+            transcription_status="failed" if reject else "partial" if gaps else "complete",
+            unclear_audio=gaps, unclear_audio_seconds=round(sum(g["end"]-g["start"] for g in gaps),3))
         print(json.dumps({meeting:result}),flush=True)
-    print(json.dumps({'valid_transcript_on_each_meeting':all_ok,'release_qualified':False}),flush=True)
+    print(json.dumps({'valid_transcript_on_each_meeting':all_ok,'all_transcripts_complete':all_complete,'release_qualified':False}),flush=True)
     # A complete recording rejection is a regression, even though a passing
     # diagnostic still requires representative independent release evidence.
     return 0 if all_ok else 1

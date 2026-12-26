@@ -41,6 +41,8 @@ CSV_COLUMNS = [
     "evidence_time",
     "evidence_speaker",
     "evidence_quote",
+    "transcription_status",
+    "unclear_audio_intervals",
 ]
 
 
@@ -501,6 +503,8 @@ def export_calls(
                     "; ".join(f"{int(e['start_s']) // 60:02d}:{int(e['start_s']) % 60:02d}" for e in ev),
                     "; ".join(e["speaker"] for e in ev),
                     " | ".join(e["quote"] for e in ev),
+                    r.get("transcription_status"),
+                    "; ".join(f"{g['start_s']:.3f}-{g['end_s']:.3f}s unclear audio" for g in (r.get("unclear_audio") or [])),
                 )
             ]
         )

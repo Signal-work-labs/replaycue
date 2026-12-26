@@ -180,3 +180,9 @@
   .call-review .ev.call-evidence { border-color: #ccc; background: #fff; color: #000; }
   .call-review .call-evidence-action { display: none; }
 }
+
+/* Incomplete transcription is separate from spoken text or speaker identity. */
+.partial-transcript-notice, .unclear-audio-card { border: 1px solid var(--medium); border-radius: var(--radius); background: var(--medium-soft); color: var(--text); }
+.partial-transcript-notice { padding: 10px 12px; margin: 0 0 12px; }
+.partial-transcript-notice p { margin: 4px 0 0; font-size: 13px; }
+.unclear-audio-card .seg-body { color: var(--muted); font-style: italic; }

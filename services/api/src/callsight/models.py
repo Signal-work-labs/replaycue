@@ -25,12 +25,19 @@ class Segment:
     text: str
 
 
+@dataclass(frozen=True)
+class AudioGap:
+    start_s: float
+    end_s: float
+
+
 @dataclass
 class Transcript:
     call_id: str
     segments: list[Segment]
     stereo: bool = False  # speakers come from stereo channels (Speaker 1 = left, Speaker 2 = right)
     media_duration_s: float | None = None  # validated recording duration, when supplied by ASR
+    unclear_audio: list[AudioGap] = field(default_factory=list)
 
     @property
     def duration_s(self) -> float:

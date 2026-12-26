@@ -66,7 +66,7 @@ def analyze_transcript(
     settings = settings or Settings.from_env()
     load_builtins()
     competitors = tuple(dict.fromkeys((*settings.competitors, *extra_competitors)))
-    if transcript.speaker_attribution_unverified:
+    if transcript.speaker_attribution_unverified or transcript.unclear_audio:
         names = settings.analyzers or DEFAULT_ANALYZERS
         analyzers = build_analyzers([name for name in names if name == "competitors"], competitors=competitors)
         return analyze(transcript, analyzers)
