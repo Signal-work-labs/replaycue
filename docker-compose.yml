@@ -57,7 +57,8 @@ services:
       CALLSIGHT_WHISPER_MODEL: ${CALLSIGHT_WHISPER_MODEL:-small}
       CALLSIGHT_SECRET_KEY: ${CALLSIGHT_SECRET_KEY:-}
       CALLSIGHT_RETENTION_DAYS: ${CALLSIGHT_RETENTION_DAYS:-0}
-      CALLSIGHT_DIARIZATION: ${CALLSIGHT_DIARIZATION:-}
+      CALLSIGHT_ASR_PROVIDER: native_ct2_full
+      CALLSIGHT_DIARIZATION: ""
       HF_TOKEN: ${HF_TOKEN:-}
       CALLSIGHT_PUBLIC_URL: ${CALLSIGHT_PUBLIC_URL:-http://localhost:${CALLSIGHT_PORT:-8000}}
       CALLSIGHT_OIDC_ISSUER: ${CALLSIGHT_OIDC_ISSUER:-}
@@ -99,6 +100,8 @@ services:
     environment:
       <<: *callsight-env
       CALLSIGHT_ASR_PROVIDER: native_ct2_full
+      # Release scope: transcription only, no experimental speaker identification.
+      CALLSIGHT_DIARIZATION: ""
       CALLSIGHT_DIRECT_CT2_SOCKET: /socket/asr.sock
       CALLSIGHT_SUPER_ADMIN_EMAILS: ""
       CALLSIGHT_SMTP_HOST: ""

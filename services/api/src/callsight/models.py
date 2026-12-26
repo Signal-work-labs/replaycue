@@ -6,6 +6,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+UNVERIFIED_SPEAKER = "Unverified speaker"
+
+
 def format_timestamp(seconds: float) -> str:
     """Render seconds as m:ss, or h:mm:ss for calls longer than an hour."""
     total = int(seconds)
@@ -42,6 +45,11 @@ class Transcript:
             if seg.speaker not in seen:
                 seen.append(seg.speaker)
         return seen
+
+    @property
+    def speaker_attribution_unverified(self) -> bool:
+        # Reserved marker persists in segment rows, including across re-analysis.
+        return any(s.speaker == UNVERIFIED_SPEAKER for s in self.segments)
 
     def talk_share(self) -> dict[str, float]:
         """Fraction of spoken words per speaker (sums to ~1.0)."""

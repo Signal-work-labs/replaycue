@@ -35,7 +35,7 @@ with httpx.Client(base_url=origin, timeout=30) as client:
         call_id = previous["call_id"]
     else:
         with fixture.open("rb") as recording:
-            response = client.post("/v1/calls/upload", files={"file": ("public.ogg", recording)}, data={"call_id": name})
+            response = client.post("/v1/calls/upload", files={"file": ("public.ogg", recording)}, data={"call_id": name, **({"rep_name": "Fictional Rep", "customer_name": "Fictional Customer"} if not legacy_rehearsal else {})})
         assert response.status_code == 202, response.status_code
         call_id = response.json()["id"]
     deadline = time.monotonic() + 900
@@ -50,7 +50,18 @@ with httpx.Client(base_url=origin, timeout=30) as client:
         time.sleep(2)
     else:
         raise AssertionError("real worker did not finish")
-    assert detail["call_id"] == name and detail["speakers"] == ["Speaker 1"]
+    assert detail["call_id"] == name
+    if legacy_rehearsal:
+        assert detail["speakers"] == ["Speaker 1"]
+    else:
+        assert detail["speakers"] == ["Unverified speaker"]
+        assert {seg["speaker"] for seg in detail["segments"]} == {"Unverified speaker"}
+        assert detail["rep_speaker"] is None and detail["talk_share"] == {}
+        assert detail["stats"] == {"speaker_attribution": "unverified"}
+        if not verify_previous:
+            assert detail["speaker_attribution"] == "unverified"
+            assert client.get(f"/v1/calls/{call_id}/follow-up").status_code == 409
+            assert client.put(f"/v1/calls/{call_id}/speakers", json={"names": {"Unverified speaker": "Fictional Rep"}, "rep": "Fictional Rep"}).status_code == 409
     assert detail["stats"] is not None and detail["summary"]
     # Validate the real object remains downloadable through the app.
     response = client.get(f"/v1/calls/{call_id}/recording", headers={"Range": "bytes=0-15"})
@@ -65,6 +76,8 @@ with httpx.Client(base_url=origin, timeout=30) as client:
         response.raise_for_status()
         refreshed = response.json()
         assert refreshed["duration_s"] == detail["duration_s"] and refreshed["segments"] == detail["segments"]
+        assert refreshed["stats"] == detail["stats"] and refreshed["rep_speaker"] is None
+        assert refreshed["speaker_attribution"] == "unverified"
     if previous:
         assert detail["segments"] == previous["segments"] and detail["duration_s"] == previous["duration_s"]
         print("Rollback API read the identical stored transcript and audio bytes")
@@ -93,7 +106,8 @@ with httpx.Client(base_url=origin, timeout=30) as client:
         transcript2 = " ".join(turn["text"] for turn in detail2["segments"])
         assert len(transcript2.split()) >= 15 and "country" in transcript2.lower()
         assert 10 <= detail2["duration_s"] <= 12 and detail2["summary"] and detail2["stats"]
-        assert detail2["speakers"] == ["Speaker 1"]
+        assert detail2["speakers"] == ["Unverified speaker"] and detail2["speaker_attribution"] == "unverified"
+        assert detail2["stats"] == {"speaker_attribution": "unverified"} and detail2["rep_speaker"] is None
         response = client.get(f"/v1/calls/{second_id}/recording", headers={"Range": "bytes=0-15"})
         assert response.status_code == 206 and response.content == other.read_bytes()[:16]
         with store.connect(settings.database_url) as conn:

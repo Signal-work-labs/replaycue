@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from . import auth, meet, recordings, remote, retention, store
 from .config import Settings
-from .models import Transcript
+from .models import Transcript, UNVERIFIED_SPEAKER
 from .migrate import migrate
 from .providers.asr_selection import create_worker_asr
 from .providers.gemini_llm import gemini_embed
@@ -110,6 +110,13 @@ def _process_claim(settings: Settings, asr, job, lease: JobLease) -> bool:
                 transcript = asr.transcribe(path, job["external_id"])
         lease.check()
         stage = "analysis"
+        # Native V3 is approved for transcription, not speaker identification.
+        # Preserve physical channel decoding and timestamps internally, but do not
+        # publish automatic identities or map an unattributed recording to a rep.
+        if getattr(asr, "name", None) == "native_ct2_full" and (
+            job["recording_key"] or _extension(job["recording_url"]) != ".vtt"
+        ):
+            transcript = without_speaker_attribution(transcript)
         transcript, rep = name_speakers(transcript, job.get("speaker_names"), job.get("rep_speaker"))
         with store.connect(settings.database_url) as conn:
             competitors = store.org_competitors(conn, job["org_id"])
@@ -185,10 +192,19 @@ def embed_one(settings: Settings) -> bool:
     return False
 
 
+def without_speaker_attribution(transcript: Transcript) -> Transcript:
+    """Keep every text and timestamp; withhold channel-derived identity claims."""
+    return replace(transcript, stereo=False, segments=[
+        replace(segment, speaker=UNVERIFIED_SPEAKER) for segment in transcript.segments
+    ])
+
+
 def name_speakers(transcript: Transcript, names: dict[str, str] | None, rep: str | None
                   ) -> tuple[Transcript, str | None]:
     """Apply names given at upload. Only for stereo recordings: there the channels say who is who,
     while in mono "Speaker 1" is just whoever spoke first."""
+    if transcript.speaker_attribution_unverified:
+        return transcript, None
     if not names or not getattr(transcript, "stereo", False):
         return transcript, rep if rep in transcript.speakers else None
     segments = [replace(s, speaker=names.get(s.speaker, s.speaker)) for s in transcript.segments]

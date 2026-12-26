@@ -209,7 +209,4 @@ jobs:
           curl -fLSs --retry 3 https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz -o "$dir/grype.tar.gz"
           echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum -c -
           tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
-          native="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["native-asr"])' "$RUNNER_TEMP/native-candidate.json")"
-          app="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["api"])' "$RUNNER_TEMP/native-candidate.json")"
-          "$dir/grype" "docker:$native" --fail-on medium
-          "$dir/grype" "docker:$app" --fail-on high
+          python3 scripts/scan_native_candidate.py "$RUNNER_TEMP/native-candidate.json" "$(git rev-parse HEAD)" "$dir/grype"

@@ -66,6 +66,10 @@ def analyze_transcript(
     settings = settings or Settings.from_env()
     load_builtins()
     competitors = tuple(dict.fromkeys((*settings.competitors, *extra_competitors)))
+    if transcript.speaker_attribution_unverified:
+        names = settings.analyzers or DEFAULT_ANALYZERS
+        analyzers = build_analyzers([name for name in names if name == "competitors"], competitors=competitors)
+        return analyze(transcript, analyzers)
     llm = build_llm(settings)
     analyzers = build_analyzers(
         settings.analyzers or (DEFAULT_LLM_ANALYZERS if llm else DEFAULT_ANALYZERS),

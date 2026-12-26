@@ -82,6 +82,28 @@ class CutoverTests(unittest.TestCase):
             with self.subTest(field=field),self.assertRaises(ValueError):
                 assess(bad)
 
+    def test_separate_transcription_scope_does_not_claim_full_quality(self):
+        r = receipt()
+        q = r["qualification"]
+        for field in ("meeting_quality_qualified", "overlap_quality_qualified", "diarization_compatible"):
+            del q[field]
+        q.update(release_scope="transcription_only", scope_approval_sha256="d"*64,
+                 attribution_policy_report_sha256="e"*64, speaker_attribution_disabled_verified=True,
+                 transcription_meeting_quality_qualified=True, transcription_overlap_quality_qualified=True)
+        r["observed"]["incumbent_diarization"] = "pyannote"
+        result = assess(r)
+        self.assertEqual(result["decision"], "eligible_for_operator_review")
+        self.assertEqual(result["release_scope"], "transcription_only")
+        self.assertFalse(result["deployment_authorized"])
+        for field in ("speaker_attribution_disabled_verified", "transcription_meeting_quality_qualified",
+                      "transcription_overlap_quality_qualified"):
+            bad = copy.deepcopy(r); bad["qualification"][field] = False
+            self.assertIn(field, assess(bad)["blockers"])
+        bad = copy.deepcopy(r); del bad["qualification"]["scope_approval_sha256"]
+        with self.assertRaises(ValueError): assess(bad)
+        bad = copy.deepcopy(r); bad["qualification"].update(provider="native_ct2_diarized", diarization_mode="sherpa")
+        with self.assertRaises(ValueError): assess(bad)
+
     def test_real_backup_and_new_quality_reports_required(self):
         for section,key in (("backup","live_snapshot"),("backup","backup_object_inventory_verified"),
                             ("qualification","embedded_provenance_verified"),("qualification","meeting_quality_qualified"),

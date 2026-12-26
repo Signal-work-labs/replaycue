@@ -1,6 +1,9 @@
 # Research-only worker overlay, applied after isolated qualification overlays.
 # Do not apply to the live controller.
 services:
+  api:
+    environment:
+      CALLSIGHT_ASR_PROVIDER: native_ct2_diarized
   worker:
     environment:
       CALLSIGHT_ASR_PROVIDER: native_ct2_diarized

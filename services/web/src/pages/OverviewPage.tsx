@@ -48,7 +48,7 @@ export function OverviewPage() {
       <header className="page-head overview-head">
         <div>
           <h1>Overview</h1>
-          <p>Review call activity, coaching scores, and conversations that need attention.</p>
+          <p>Start a first-call review, follow coaching progress, or recover failed imports.</p>
         </div>
         <Link className="btn primary" to="/?add=1">+ Add a call</Link>
       </header>
@@ -63,6 +63,15 @@ export function OverviewPage() {
         </section>
       ) : (
         <>
+          <section className="panel overview-workflow" aria-labelledby="overview-workflow">
+            <div className="overview-workflow-head"><h2 id="overview-workflow">First-call workflow</h2><p className="meta">4 steps from recording to coaching</p></div>
+            <div className="overview-steps">
+              <Link className="overview-step" to="/?add=1"><strong>1. Upload / paste</strong><span>Add a recording or transcript</span></Link>
+              <Link className="overview-step" to="/imports"><strong>2. Track processing</strong><span>See the status of accepted imports</span></Link>
+              <Link className="overview-step" to="/"><strong>3. Review evidence</strong><span>Select a call to review its exact moments</span></Link>
+              <Link className="overview-step" to="/reviews"><strong>4. Coach &amp; follow up</strong><span>Open the reviews and action queue</span></Link>
+            </div>
+          </section>
           <section aria-labelledby="overview-period" aria-busy={!data}>
             <h2 id="overview-period" className="overview-period">Last 30 days</h2>
             <dl className="overview-metrics">
@@ -115,6 +124,10 @@ export function OverviewPage() {
                 </section>
               </div>
 
+              <div className="overview-quick-links">
+                <section className="panel"><h2>Priority coaching queue</h2><p className="meta">Open assigned tasks, review overdue items and acknowledge work.</p><Link to="/reviews">View coaching actions →</Link></section>
+                <section className="panel"><h2>Import health</h2><p className="meta">Inspect queued, processing or failed imports and source recovery.</p><Link to="/imports">Open import recovery →</Link></section>
+              </div>
               <section className="panel overview-recent" aria-labelledby="overview-recent">
                 <div className="overview-card-head">
                   <h2 id="overview-recent">Recent calls</h2>

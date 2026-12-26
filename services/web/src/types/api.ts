@@ -219,7 +219,8 @@ export interface CallDetail {
   speakers: string[];
   talk_share: Record<string, number> | null;
   summary: string | null;
-  stats: CallStats | null;
+  speaker_attribution?: "unverified" | null;
+  stats: CallStats | { speaker_attribution: "unverified" } | null;
   playbook_reviews?: PlaybookReview[];
   insights: InsightItem[];
   segments: SegmentItem[];

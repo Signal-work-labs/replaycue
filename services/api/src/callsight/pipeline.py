@@ -107,6 +107,16 @@ def analyze(
     scorecard_weights: Mapping[str, int] | None = None,
     scorecard_playbook: Mapping[str, object] | None = None,
 ) -> CallReport:
+    if transcript.speaker_attribution_unverified:
+        # Competitor name matching is independent of speaker role; all role-based
+        # scores, insights, playbooks and LLM role guesses remain unavailable.
+        mentions = [i for a in analyzers if getattr(a, "name", None) == "competitors"
+                    for i in a.analyze(transcript)]
+        return CallReport(call_id=transcript.call_id, duration_s=transcript.duration_s,
+                          speakers=transcript.speakers, talk_share={},
+                          summary=("Transcription complete. Speaker identities are unverified; "
+                                   "speaker-specific analysis is unavailable. Review the timestamped transcript."),
+                          insights=mentions, stats={"speaker_attribution": "unverified"})
     insights: list[Insight] = []
     for analyzer in analyzers:
         insights.extend(analyzer.analyze(transcript))

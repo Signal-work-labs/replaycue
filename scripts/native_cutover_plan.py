@@ -119,11 +119,16 @@ def assess(receipt):
 
     restored=backup["restored_versions"]
     require(isinstance(restored,list) and len(restored)==len(set(restored)) and set(restored)==set(old),"backup restore schema mismatch")
-    exact_keys(qualification,{"ci_revision","model_manifest_sha256","model_kind","language","native_full_boundary_passed",
+    limited = qualification.get("release_scope") == "transcription_only"
+    limited_fields = {"release_scope", "scope_approval_sha256", "attribution_policy_report_sha256",
+                      "speaker_attribution_disabled_verified", "transcription_meeting_quality_qualified",
+                      "transcription_overlap_quality_qualified"} if limited else set()
+    exact_keys(qualification,({"ci_revision","model_manifest_sha256","model_kind","language","native_full_boundary_passed",
                               "language_profile_qualified","diarization_compatible","model_manifest_verified","spool_recovery_passed",
                               "embedded_provenance_verified","meeting_quality_qualified","overlap_quality_qualified",
                               "native_provenance_sha256","meeting_report_sha256","overlap_report_sha256",
-                              "provider","diarization_mode","image_ids","compose_sha256"},
+                              "provider","diarization_mode","image_ids","compose_sha256"} | limited_fields) - (
+                   {"meeting_quality_qualified", "overlap_quality_qualified", "diarization_compatible"} if limited else set()),
                "qualification")
     require(qualification["ci_revision"]==revision,"CI result is for another revision")
     for field in ("model_manifest_sha256","native_provenance_sha256","meeting_report_sha256","overlap_report_sha256"):
@@ -138,16 +143,29 @@ def assess(receipt):
     require(isinstance(qualification["language"],str) and re.fullmatch(r"(auto|[a-z]{2,3})",qualification["language"]),
             "explicit language required")
     require(qualification["model_kind"]!="english" or qualification["language"]=="en","English model/language mismatch")
-    all_flags={k:v for data in (observed,backup,qualification) for k,v in data.items() if k in FLAGS}
-    require(set(all_flags)==FLAGS and all(type(x) is bool for x in all_flags.values()), "qualification flags must be JSON booleans")
+    expected_flags = FLAGS
+    if limited:
+        for field in ("scope_approval_sha256", "attribution_policy_report_sha256"):
+            digest(qualification[field], field)
+        require(qualification["provider"] == "native_ct2_full" and qualification["diarization_mode"] == "none",
+                "transcription-only scope must not activate diarization")
+        # Do not pretend disabled speaker recognition passed the original full-feature
+        # gates. This separately scoped contract demands actual transcript/overlap quality
+        # and a verified no-attribution UI/API/worker policy, plus scope authorization.
+        expected_flags = (FLAGS - {"meeting_quality_qualified", "overlap_quality_qualified", "diarization_compatible"}) | {
+            "speaker_attribution_disabled_verified", "transcription_meeting_quality_qualified",
+            "transcription_overlap_quality_qualified"}
+    all_flags={k:v for data in (observed,backup,qualification) for k,v in data.items() if k in expected_flags}
+    require(set(all_flags)==expected_flags and all(type(x) is bool for x in all_flags.values()), "qualification flags must be JSON booleans")
     blocked=[k for k,v in all_flags.items() if not v]
-    if observed["incumbent_diarization"]=="pyannote" and qualification["diarization_mode"]!="sherpa":
+    if not limited and observed["incumbent_diarization"]=="pyannote" and qualification["diarization_mode"]!="sherpa":
         blocked.append("incumbent mono diarization cannot be silently disabled")
     if observed["processing_jobs"]:blocked.append("active jobs must drain")
     if observed["spool_free_bytes"]<MIN_SPOOL_FREE:blocked.append("insufficient private spool disk")
     if observed["memory_headroom_bytes"]<MIN_MEMORY_HEADROOM:blocked.append("insufficient measured memory headroom")
     return {"decision":"blocked" if blocked else "eligible_for_operator_review",
             "blockers":sorted(blocked), "deployment_authorized":False, "revision":revision,
+            "release_scope": "transcription_only" if limited else "full",
             "cutover_roles":["api","worker","native-asr"], "schema_added":sorted(added),
             "automatic_rollback_allowed":False,
             "rollback_requires_restored_backup":bool(added),

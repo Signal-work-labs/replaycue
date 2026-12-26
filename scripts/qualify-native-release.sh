@@ -41,6 +41,8 @@ for role in ("native-asr","socket-init"):
  assert not s[role].get("environment") and not s[role].get("ports")
 assert s["native-asr"]["user"]=="65532:65532"
 assert s["worker"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_full"
+assert s["api"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_full"
+assert s["api"]["environment"]["CALLSIGHT_DIARIZATION"]==""
 assert s["worker"]["environment"]["CALLSIGHT_DATABASE_URL"]=="postgresql://callsight:callsight-dev-only@db:5432/callsight"
 assert s["native-asr"]["command"][1]=="--socket-full"
 assert s["native-asr"]["command"][-1]=="/spool"
@@ -102,6 +104,8 @@ services:
     image: ${REPLAYCUE_LEGACY_IMAGE:?}
     pull_policy: never
     ports: !reset []
+    environment:
+      CALLSIGHT_ASR_PROVIDER: whisper
   worker:
     build: !reset null
     image: ${REPLAYCUE_LEGACY_IMAGE:?}

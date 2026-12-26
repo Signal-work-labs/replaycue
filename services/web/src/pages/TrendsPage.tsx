@@ -56,7 +56,7 @@ export function TrendsPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Trends</h1>
+        <div className="page-title"><h1>Coaching &amp; call trends</h1><p>Explore recurring topics, coaching scores and calls that need attention.</p></div>
         <span className="count">{`finished calls, last ${data.days} days`}</span>
         <span className="spacer" />
         <div className="seg-ctl" role="group" aria-label="Period">

@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from . import trackers
-from .models import CallReport, Segment, Transcript
+from .models import CallReport, Segment, Transcript, UNVERIFIED_SPEAKER
 
 POOL_MAX_SIZE = 10  # per process; FastAPI's threadpool waits for a free connection beyond this
 _pools: dict[str, ConnectionPool] = {}
@@ -1185,6 +1185,7 @@ def get_call(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> dict[str,
         "created_at": call["created_at"],
         "duration_s": call["duration_s"],
         "speakers": list(dict.fromkeys(s["speaker"] for s in segments)),
+        "speaker_attribution": "unverified" if any(s["speaker"] == UNVERIFIED_SPEAKER for s in segments) else None,
         "talk_share": call["talk_share"],
         "summary": call["summary"],
         "stats": call["stats"],
