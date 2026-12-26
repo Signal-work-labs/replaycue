@@ -1,6 +1,6 @@
 """Synthetic negative and boundary controls, no external downloads."""
 import unittest
-from qualify import qualifies, parse_rttm, SCORE
+from qualify import qualifies, parse_rttm, SCORE, FIXTURES
 
 
 class QualificationTests(unittest.TestCase):
@@ -16,6 +16,11 @@ class QualificationTests(unittest.TestCase):
         result["overlap"]["der"] = .27
         result["predicted_known_speakers"] = 3
         self.assertFalse(qualifies(result))
+
+    def test_distinct_meeting_groups(self):
+        self.assertEqual(len(FIXTURES), 4)
+        self.assertEqual(len({fixture[1][:-1] for fixture in FIXTURES}), 4)
+        self.assertEqual(sum(fixture[0] == "screening" for fixture in FIXTURES), 1)
 
     def test_permutation_and_overlap(self):
         pred = parse_rttm(["SPEAKER x 1 0.0 2.0 <NA> <NA> sp4 <NA> <NA>",

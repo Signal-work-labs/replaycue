@@ -31,9 +31,17 @@ once without tuning:
 | --- | ---: | ---: | ---: | --- |
 | EN2002a first 360s | 19.64% | 27.89% | 4/4 | 56.19 / 30.06 / 6.18 s |
 | ES2004a first 360s (held-out) | 20.43% | 27.13% | 4/4 | 35.91 / 11.15 / 1.46 s |
+| IS1009a first 360s (untuned held-out) | 32.71% | 36.43% | 4/4 | 30.74 / 31.58 / 21.22 s |
+| TS3003a first 360s (untuned held-out) | 19.55% | 49.30% | 4/4 | 49.21 / 10.19 / 5.04 s |
 
-**Acceptance is NOT passed** because held-out DER exceeds 20%. Both overlaps
-are below the original 40% target. No rounded comparisons, averaged-away
+**Acceptance is NOT passed**. All three held-out groups fail at least one gate.
+The two additional distinct groups were chosen before inference from the pinned
+mirror, without changing settings or using held-out outcomes for tuning.
+ARM64 Linux source build at `5a8f23ce95d6ce7c6a7163077c29f2487cee0912`
+passed compilation and library checks (no FFmpeg/Python/SQLite linked); original
+two meetings reproduced 19.34% / 27.29% and 20.30% / 27.32% DER / overlap.
+These are exact run 51912695848 results, not a production image scan.
+The stronger evidence rules out a release based on the narrow initial near-pass. No rounded comparisons, averaged-away
 failures or changed thresholds. No release recommendation. The short tests
 used about 291 MB peak RSS with 13–22s wall time on the Mac (not a VPS benchmark).
 The separate ARM64 research job builds source and repeats the strict tests;

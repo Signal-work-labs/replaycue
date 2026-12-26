@@ -57,7 +57,7 @@ jobs:
           file "${bins[0]}"
           ldd "${bins[0]}" | tee "$RUNNER_TEMP/nemo-libraries"
           ! grep -E 'not found|libav(codec|format|util|filter|device)|libsw(resample|scale)|libsqlite|libpython' "$RUNNER_TEMP/nemo-libraries"
-      - name: Strict two-meeting audio qualification (never a release)
+      - name: Strict four-meeting audio qualification (never a release)
         shell: bash
         run: |
           set -euo pipefail

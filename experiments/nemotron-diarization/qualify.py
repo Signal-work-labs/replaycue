@@ -1,4 +1,4 @@
-"""Research-only, hash-pinned two-meeting qualification of native Nemotron.
+"""Research-only, hash-pinned four-meeting qualification of native Nemotron.
 No production audio, transcript or recording is committed or emitted.
 """
 import argparse
@@ -28,6 +28,10 @@ FIXTURES = (
      "b29aea20df9425293b0a26b71c5d7cc4c6ba5d65f038d84f97e25a899583a172", 110),
     ("held_out", "ES2004a", "3e2560b19bee6952c7c7ce041b0f1ea8a7ea9468044c4eea79d2a2c67e24ab0f",
      "f2f42057242935217b64907834a90cf1dfc5d98e6142605573fc298715eeed64", 63),
+    ("held_out_is", "IS1009a", "6eb5a0ede0d9e72794f976ce7bea5b78133eae969f99b4c5418b43c2468d25b1",
+     "00b03197168d3da62736dba8f535de3a2314f51d3638848c5407534584e9503a", 79),
+    ("held_out_ts", "TS3003a", "b6ce59ff735c234afdd94b13744aa26f6785af746170543fd03b33160e920a6d",
+     "2f5b6520da83f11a3c3cbe43a45e0bc36e255d928a01d12702f4b3ee45d1d55b", 43),
 )
 # Locked on the screening clip before the held-out run. Never tune on held-out.
 SETTINGS = ("--preset", "v3-offline", "--onset", "0.20", "--offset", "0.15",
