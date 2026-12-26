@@ -143,6 +143,14 @@ jobs:
               assert hashlib.sha256(dest.read_bytes()).hexdigest()==f["sha256"],name
           PYCODE
           python3 experiments/native-ct2-asr/fleurs-eval.py --image replaycue-native-pipeline:local --assets "$corpus" --model "$small" --vad "$assets/vad.onnx"
+      - name: Mixed mono meeting transcription recovery and coverage (not a release)
+        run: |
+          set -euo pipefail
+          python3 -B experiments/native-ct2-asr/test-meeting-coverage.py
+          native="$(docker image inspect replaycue-native-pipeline:local --format '{{.Id}}')"
+          python3 -B experiments/native-ct2-asr/meeting-coverage.py --image "$native" \
+            --assets "$RUNNER_TEMP/meeting-coverage" --model "$RUNNER_TEMP/multilingual-small" \
+            --vad "$RUNNER_TEMP/ct2-assets/vad.onnx"
       - name: V4 actual mono worker and cross-window continuity (not a release)
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"

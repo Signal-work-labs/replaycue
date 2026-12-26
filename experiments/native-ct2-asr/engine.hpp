@@ -20,6 +20,7 @@
 #include "ctranslate2/models/whisper.h"
 #include "onnxruntime_cxx_api.h"
 #include "hindi-terminal.hpp"
+#include "meeting-context.hpp"
 namespace rc {
 using json = nlohmann::json;
 constexpr int rate = 16000, max_clip = 28 * rate, max_core = 24 * rate,
@@ -28,6 +29,9 @@ constexpr double pi = 3.14159265358979323846;
 using Samples = std::vector<float>;
 struct Invalid : std::runtime_error {
   using std::runtime_error::runtime_error;
+};
+struct SpeechUncertain : Invalid {
+  SpeechUncertain() : Invalid("speech and ASR disagree") {}
 };
 struct NoSpeech : Invalid {
   NoSpeech() : Invalid("no speech") {}
@@ -191,7 +195,6 @@ class Vad {
     return probs;
   }
 };
-using Span = std::pair<int, int>;
 inline std::vector<Span> spans(const Samples& probs, int length) {
   int start = -1, end = -1;
   std::vector<Span> raw, merged;
@@ -222,9 +225,6 @@ inline std::vector<Span> spans(const Samples& probs, int length) {
   }
   return merged;
 }
-struct Chunk {
-  int start, end, core_start, core_end;
-};
 inline std::vector<Chunk> chunks(const std::vector<Span>& ranges,
                                  const Samples& probs) {
   std::vector<Chunk> out;
@@ -525,10 +525,26 @@ class Engine {
       }
       ranges = std::move(combined);
     }
+    // Preserve the original decode on all recordings that already succeed.
+    // Only a confidence-related rejection may trigger a single bounded alternate
+    // plan for standard multilingual speech; no English or dedicated Hindi change.
+    try {
+      return decode(audio, probs, ranges, false);
+    } catch (const SpeechUncertain&) {
+      if (!model.is_multilingual() || tokenizer.hindi_terminal_tokens) throw;
+      return decode(audio, probs, group_brief_speech(ranges, rate, max_clip), true);
+    }
+  }
+
+ private:
+  std::vector<Word> decode(const Samples& audio, const Samples& probs,
+                           const std::vector<Span>& ranges, bool recovery) {
     auto plan = chunks(ranges, probs);
     std::vector<Word> out;
     int prev = 0;
-    for (auto c : plan) {
+    for (size_t chunk_index=0; chunk_index<plan.size(); ++chunk_index) {
+      auto c=plan[chunk_index];
+      for (int attempt=0; attempt<2; ++attempt) {
       Samples clip(audio.begin() + c.start, audio.begin() + c.end);
       auto feats = features(clip);
       ctranslate2::StorageView mel({1, 80, 3000}, feats);
@@ -562,10 +578,22 @@ class Engine {
         terminal = take_hindi_terminal_timestamp(tokens, double(clip.size()) / rate);
       // Whisper's own rule: no-speech only when that probability is high AND the
       // transcript is unconfident. Confident Hindi conversation can score .6-.7.
-      require(!tokens.empty() && std::isfinite(generated.no_speech_prob) &&
-                  generated.scores.size() == 1 && std::isfinite(generated.scores[0]) &&
-                  (generated.no_speech_prob <= .6 || generated.scores[0] >= -1.0),
-              "speech and ASR disagree");
+      // Retry at most once, only an isolated ambiguous short burst. Every
+      // regenerated word must still pass the original confidence/alignment
+      // checks below; no audio is silently discarded on a failed retry.
+      bool uncertain = tokens.empty() || (std::isfinite(generated.no_speech_prob) &&
+          generated.scores.size() == 1 && std::isfinite(generated.scores[0]) &&
+          generated.no_speech_prob > .6 && generated.scores[0] < -1.0);
+      if (uncertain && recovery && attempt == 0) {
+        const int next = chunk_index+1<plan.size()?plan[chunk_index+1].start:int(audio.size());
+        if (auto expanded=retry_brief_speech(c,prev,next,rate,max_clip)) {
+          c=*expanded;
+          continue;
+        }
+      }
+      require(std::isfinite(generated.no_speech_prob) && generated.scores.size() == 1 &&
+                  std::isfinite(generated.scores[0]), "invalid generation confidence");
+      if (uncertain) throw SpeechUncertain();
       // Match the established Whisper Unicode-unit policy for scripts that
       // do not consistently use spaces. This is not linguistic segmentation.
       bool unicode_units = detected == "zh" || detected == "ja" || detected == "th" ||
@@ -603,6 +631,8 @@ class Engine {
       join(out, w, c.core_start, prev, c.start);
       require(out.size() <= 100000, "word limit");
       prev = c.end;
+      break;
+      }
     }
     return out;
   }
