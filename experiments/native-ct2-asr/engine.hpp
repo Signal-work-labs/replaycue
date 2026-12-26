@@ -6,6 +6,8 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstdlib>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -30,6 +32,10 @@ using Samples = std::vector<float>;
 struct Invalid : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
+inline bool confidence_diagnostics_enabled() {
+  const char* value=std::getenv("REPLAYCUE_ENGINE_DIAGNOSTIC");
+  return value && std::string(value)=="1";
+}
 struct SpeechUncertain : Invalid {
   SpeechUncertain() : Invalid("speech and ASR disagree") {}
 };
@@ -584,6 +590,18 @@ class Engine {
       bool uncertain = tokens.empty() || (std::isfinite(generated.no_speech_prob) &&
           generated.scores.size() == 1 && std::isfinite(generated.scores[0]) &&
           generated.no_speech_prob > .6 && generated.scores[0] < -1.0);
+      if (uncertain && confidence_diagnostics_enabled()) {
+        double peak=0; int high=0, total=0;
+        for (int i=c.start/window; i<int(probs.size()) && i*window<c.end; ++i) {
+          peak=std::max(peak,double(probs[i])); high+=probs[i]>=.5; ++total;
+        }
+        // Numeric diagnostic only; never print generated tokens, text, filenames,
+        // prompts, model paths or user data. Off by default in app/worker.
+        std::fprintf(stderr,"RC_CONFIDENCE recovery=%d attempt=%d chunk=%zu start=%.3f end=%.3f core_start=%.3f core_end=%.3f tokens=%zu no_speech=%.6f score=%.6f vad_peak=%.6f high=%d frames=%d\n",
+                     int(recovery),attempt,chunk_index,double(c.start)/rate,double(c.end)/rate,
+                     double(c.core_start)/rate,double(c.core_end)/rate,tokens.size(),double(generated.no_speech_prob),
+                     generated.scores.size()==1?double(generated.scores[0]):0.,peak,high,total);
+      }
       if (uncertain && recovery && attempt == 0) {
         const int next = chunk_index+1<plan.size()?plan[chunk_index+1].start:int(audio.size());
         if (auto expanded=retry_brief_speech(c,prev,next,rate,max_clip)) {

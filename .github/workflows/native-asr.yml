@@ -148,7 +148,7 @@ jobs:
           set -euo pipefail
           python3 -B experiments/native-ct2-asr/test-meeting-coverage.py
           native="$(docker image inspect replaycue-native-pipeline:local --format '{{.Id}}')"
-          python3 -B experiments/native-ct2-asr/meeting-coverage.py --image "$native" \
+          python3 -B experiments/native-ct2-asr/meeting-coverage.py --diagnostic --image "$native" \
             --assets "$RUNNER_TEMP/meeting-coverage" --model "$RUNNER_TEMP/multilingual-small" \
             --vad "$RUNNER_TEMP/ct2-assets/vad.onnx"
       - name: V4 actual mono worker and cross-window continuity (not a release)

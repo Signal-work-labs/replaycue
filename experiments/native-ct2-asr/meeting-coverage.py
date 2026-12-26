@@ -9,6 +9,7 @@ import argparse
 import collections
 import json
 import math
+import re
 from pathlib import Path
 import runpy
 import subprocess
@@ -101,10 +102,16 @@ def infer(args,clip):
         '--tmpfs','/tmp:rw,nosuid,nodev,noexec,size=32m',
         '--tmpfs','/spool:rw,nosuid,nodev,noexec,size=512m,mode=0700,uid=65532,gid=65532',
         '-v',f'{args.assets}:/speech:ro',
-        '-v',f'{args.model}:/model:ro','-v',f'{args.vad}:/vad.onnx:ro',args.image,
+        '-v',f'{args.model}:/model:ro','-v',f'{args.vad}:/vad.onnx:ro',
+        *(['-e','REPLAYCUE_ENGINE_DIAGNOSTIC=1'] if args.diagnostic else []),args.image,
         '/usr/local/bin/native-asr','--source-full',f'/speech/{clip.name}','/model','/vad.onnx','multilingual-small','en','/spool'],
         text=True,capture_output=True,timeout=900)
-    if p.returncode: raise RuntimeError(p.stderr.strip()[:400])
+    if args.diagnostic:
+        for line in p.stderr.splitlines():
+            if re.fullmatch(r"RC_(?:CONFIDENCE|BLOCK) [a-zA-Z0-9= .+\-]+",line):print(line,flush=True)
+    if p.returncode:
+        failures=[line for line in p.stderr.splitlines() if re.fullmatch(r"native ASR failed: [A-Za-z][A-Za-z0-9 _:.()/-]{0,60}",line)]
+        raise RuntimeError(failures[-1] if failures else "native ASR failed: unclassified runtime failure")
     out=json.loads(p.stdout)
     if out.get('version')!=1 or out.get('stereo') is not False or abs(out['duration_seconds']-DURATION)>.01:
         raise ValueError('invalid response shape')
@@ -120,11 +127,14 @@ def infer(args,clip):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--image',required=True)
+    p.add_argument('--meeting',choices=[f[0] for f in FIXTURES])
+    p.add_argument('--diagnostic',action='store_true',help='emit only numeric confidence diagnostics')
     for n in ('assets','model','vad'):p.add_argument('--'+n,type=lambda s:Path(s).resolve(),required=True)
     args=p.parse_args();args.assets.mkdir(parents=True,exist_ok=True)
     annotations=conv['fetch'](conv['AMI']['annotation_url'],args.assets/'ami-annotations.zip',conv['AMI']['annotation_sha'])
     all_ok=True
     for meeting,src_sha,clip_sha,expected in FIXTURES:
+        if args.meeting and meeting!=args.meeting:continue
         clip=fixture(args.assets,meeting,src_sha,clip_sha);refs=reference(annotations,meeting,expected)
         begin=time.monotonic();reject=None
         try:pred=infer(args,clip)

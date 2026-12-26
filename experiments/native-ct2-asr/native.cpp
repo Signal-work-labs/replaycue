@@ -421,6 +421,8 @@ std::vector<Word> extended_words(const fs::path& path, int hz, size_t frames,
     }
     auto audio = resample_extended(input, hz);
     Samples().swap(input);
+    if (confidence_diagnostics_enabled())
+      std::fprintf(stderr,"RC_BLOCK start=%.3f end=%.3f core=%.3f\n",double(start)/hz,double(end)/hz,double(core)/hz);
     auto words = engine.words(audio);
     require(Clock::now() < deadline, "extended inference deadline");
     double offset_s = double(start) / hz;
