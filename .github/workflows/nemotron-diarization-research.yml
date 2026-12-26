@@ -1,0 +1,67 @@
+name: Native Nemotron diarization research (not a release)
+on:
+  pull_request:
+    paths:
+      - 'experiments/nemotron-diarization/**'
+      - 'experiments/native-ct2-asr/conversation-quality.py'
+      - '.github/workflows/nemotron-diarization-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-nemotron-research:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 55
+    env:
+      NEMO_COMMIT: 0ebf18b708e45a699177cb90814f81217eb0e598
+      GGML_COMMIT: 171527522610996f5f0acf12334e185156ca8f44
+      SENTENCEPIECE_COMMIT: 31646a467d2051eb904e0b45de3a73e91fe1c1e3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test strict original acceptance and bounds
+        run: python3 -B -m unittest discover -s experiments/nemotron-diarization -p 'test_*.py'
+      - name: Check exact source commits for reported vulnerabilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          for sha in "$NEMO_COMMIT" "$GGML_COMMIT" "$SENTENCEPIECE_COMMIT"; do
+            curl -fLSs --retry 5 --retry-delay 3 --max-time 60 -H 'Content-Type: application/json' \
+              -d "{\"commit\":\"$sha\"}" https://api.osv.dev/v1/query |
+              python3 -c 'import json,sys; v=json.load(sys.stdin).get("vulns",[]); print([a["id"] for a in v]); sys.exit(bool(v))'
+          done
+      - name: Build exact upstream standalone CPU diarization from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/nemo-src"
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/NVIDIA/NeMo-Speech.cpp.git
+          git -C "$src" fetch --depth 1 origin "$NEMO_COMMIT"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$NEMO_COMMIT"
+          git -C "$src" submodule update --init --depth 1 llama.cpp
+          test "$(git -C "$src/llama.cpp" rev-parse HEAD)" = "$GGML_COMMIT"
+          cd "$src"
+          # Upstream diarization shares the ASR library, which requires SentencePiece.
+          # Use the exact vendor-pinned private static build, not a floating apt library.
+          JOBS=2 bash scripts/build_sentencepiece_static.sh
+          test "$(git -C .deps/sentencepiece-build/source rev-parse HEAD)" = "$SENTENCEPIECE_COMMIT"
+          test -s .deps/sentencepiece/lib/libsentencepiece.a
+          cmake --preset cpu-diar -DNEMO_SPEECH_BUILD_MIC_CAPTURE=OFF -DNEMO_SPEECH_BUILD_HTTP=OFF
+          cmake --build --preset cpu-diar --parallel 2
+          mapfile -t bins < <(find build/cpu-diar -type f -name nemo-speech -perm -u+x)
+          test "${#bins[@]}" = 1
+          realpath "${bins[0]}" > "$RUNNER_TEMP/nemo-bin"
+          file "${bins[0]}"
+          ldd "${bins[0]}" | tee "$RUNNER_TEMP/nemo-libraries"
+          ! grep -E 'not found|libav(codec|format|util|filter|device)|libsw(resample|scale)|libsqlite|libpython' "$RUNNER_TEMP/nemo-libraries"
+      - name: Strict four-meeting audio qualification (never a release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B experiments/nemotron-diarization/qualify.py \
+            --bin "$(cat "$RUNNER_TEMP/nemo-bin")" \
+            --assets "$RUNNER_TEMP/nemotron-qualification" \
+            --report "$RUNNER_TEMP/nemotron-qualification.json"
