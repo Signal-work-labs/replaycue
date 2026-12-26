@@ -4,7 +4,10 @@ This isolated experiment addresses the ongoing native ASR release's main quality
 blocker. It does not modify the worker, production Compose, user data, existing
 CI gates, or the release provider. NeMo-Speech.cpp v0.4.0 signed tag targets
 `0ebf18b708e45a699177cb90814f81217eb0e598`; pinned ggml/llama.cpp submodule
-`171527522610996f5f0acf12334e185156ca8f44`. Exact OSV queries returned no matches
+`171527522610996f5f0acf12334e185156ca8f44`, and the shared ASR runtime
+requires vendor-pinned SentencePiece `31646a467d2051eb904e0b45de3a73e91fe1c1e3`.
+The workflow uses the upstream private static build script and verifies its
+exact checkout and archive before configuring. Exact OSV queries returned no matches
 on 2026-12-26. This does not replace a strict exact-runtime image scan. Source
 build uses the standalone CPU preset, with microphone/network server disabled.
 Model: NVIDIA Nemotron-3-Diarization Q8 GGUF, OpenMDW 1.1, public pinned revision

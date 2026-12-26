@@ -15,6 +15,7 @@ jobs:
     env:
       NEMO_COMMIT: 0ebf18b708e45a699177cb90814f81217eb0e598
       GGML_COMMIT: 171527522610996f5f0acf12334e185156ca8f44
+      SENTENCEPIECE_COMMIT: 31646a467d2051eb904e0b45de3a73e91fe1c1e3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -25,7 +26,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for sha in "$NEMO_COMMIT" "$GGML_COMMIT"; do
+          for sha in "$NEMO_COMMIT" "$GGML_COMMIT" "$SENTENCEPIECE_COMMIT"; do
             curl -fLSs --retry 5 --retry-delay 3 --max-time 60 -H 'Content-Type: application/json' \
               -d "{\"commit\":\"$sha\"}" https://api.osv.dev/v1/query |
               python3 -c 'import json,sys; v=json.load(sys.stdin).get("vulns",[]); print([a["id"] for a in v]); sys.exit(bool(v))'
@@ -43,6 +44,11 @@ jobs:
           git -C "$src" submodule update --init --depth 1 llama.cpp
           test "$(git -C "$src/llama.cpp" rev-parse HEAD)" = "$GGML_COMMIT"
           cd "$src"
+          # Upstream diarization shares the ASR library, which requires SentencePiece.
+          # Use the exact vendor-pinned private static build, not a floating apt library.
+          JOBS=2 bash scripts/build_sentencepiece_static.sh
+          test "$(git -C .deps/sentencepiece-build/source rev-parse HEAD)" = "$SENTENCEPIECE_COMMIT"
+          test -s .deps/sentencepiece/lib/libsentencepiece.a
           cmake --preset cpu-diar -DNEMO_SPEECH_BUILD_MIC_CAPTURE=OFF -DNEMO_SPEECH_BUILD_HTTP=OFF
           cmake --build --preset cpu-diar --parallel 2
           mapfile -t bins < <(find build/cpu-diar -type f -name nemo-speech -perm -u+x)
