@@ -19,7 +19,7 @@ from .. import auth, followup, hubspot, recordings, retention, store, trackers
 from ..auth import Principal
 from ..config import Settings
 from ..deps import database_url, hubspot_token, require_admin, require_export, require_ingest, require_key, require_read, require_workspace
-from ..models import Transcript
+from ..models import Transcript, UNVERIFIED_SPEAKER
 from ..recordings import AUDIO_TYPES
 from ..schemas import AnalyzeRequest, CallDeal, CommentIn, PlaybookReviewUpdate, SpeakerUpdate
 from ..service import analyze_text_with_transcript, analyze_transcript
@@ -41,6 +41,8 @@ CSV_COLUMNS = [
     "evidence_time",
     "evidence_speaker",
     "evidence_quote",
+    "transcription_status",
+    "unclear_audio_intervals",
 ]
 
 
@@ -84,12 +86,13 @@ def upload_call(
     principal: Principal = Depends(require_ingest),
 ) -> dict:
     """Store a recording and queue it for transcription and analysis by the worker.
-    For stereo recordings, `rep_name` / `customer_name` name the channels (the rep on `rep_channel`)."""
+    Legacy stereo providers accept channel names. The native transcription-only release
+    ignores them: speaker identities are unverified until a separately qualified release."""
     from .. import api as _api
 
     settings = Settings.from_env()
     rep_name, customer_name = rep_name.strip(), customer_name.strip()
-    if rep_name and rep_name == customer_name:
+    if settings.asr_provider != "native_ct2_full" and rep_name and rep_name == customer_name:
         raise HTTPException(status_code=422, detail="The rep and the customer need different names")
     rep_label, customer_label = ("Speaker 1", "Speaker 2") if rep_channel == "left" else ("Speaker 2", "Speaker 1")
     names = {label: name for label, name in ((rep_label, rep_name), (customer_label, customer_name)) if name}
@@ -115,8 +118,8 @@ def upload_call(
             new_id,
             call_id,
             key,
-            speaker_names=names or None,
-            rep_speaker=rep_name or rep_label,
+            speaker_names=None if settings.asr_provider == "native_ct2_full" else names or None,
+            rep_speaker=None if settings.asr_provider == "native_ct2_full" else rep_name or rep_label,
         )
         store.audit(conn, principal.org_id, principal.actor, "call.create", str(new_id), {"source": "audio"})
     return {"id": new_id, "status": "queued"}
@@ -313,6 +316,8 @@ def follow_up(call_id: UUID, principal: Principal = Depends(require_workspace)) 
             settings = auth.settings_for_org(conn, principal.org_id, settings)
     if call is None:
         raise HTTPException(status_code=404, detail="Call not found")
+    if call.get("speaker_attribution") == "unverified":
+        raise HTTPException(status_code=409, detail="Speaker identities are unverified; follow-up drafting is unavailable")
     return followup.draft(call, settings)
 
 
@@ -362,17 +367,19 @@ def _reanalyze(call_id: UUID, principal: Principal, update: SpeakerUpdate | None
     transcript, row = loaded
     if row["status"] != "done":
         raise HTTPException(status_code=409, detail="Only finished calls can be re-analyzed")
-    rep = row["rep_speaker"]
+    rep = None if transcript.speaker_attribution_unverified else row["rep_speaker"]
     if update is not None:
+        if transcript.speaker_attribution_unverified or UNVERIFIED_SPEAKER in update.names.values():
+            raise HTTPException(status_code=409, detail="Speaker identities are unverified; speaker editing is unavailable")
         unknown = set(update.names) - set(transcript.speakers)
         if unknown:
             raise HTTPException(status_code=422, detail=f"Not speakers on this call: {sorted(unknown)}")
         renamed = [update.names.get(s, s) for s in transcript.speakers]
         if len(set(renamed)) != len(renamed):
             raise HTTPException(status_code=422, detail="Two speakers would end up with the same name")
-        transcript = Transcript(
-            transcript.call_id,
-            [replace(s, speaker=update.names.get(s.speaker, s.speaker)) for s in transcript.segments],
+        transcript = replace(
+            transcript,
+            segments=[replace(s, speaker=update.names.get(s.speaker, s.speaker)) for s in transcript.segments],
         )
         rep = update.names.get(rep, rep) if update.rep is None else update.rep
         if rep is not None and rep not in renamed:
@@ -407,7 +414,8 @@ def _drain_reanalysis(org_id: UUID) -> None:
                 transcript, settings=org_settings, extra_competitors=competitors, rep_speaker=row["rep_speaker"]
             )
             with store.connect(settings.database_url) as conn:
-                store.replace_analysis(conn, call_id, transcript, report, row["rep_speaker"])
+                store.replace_analysis(conn, call_id, transcript, report,
+                                       None if transcript.speaker_attribution_unverified else row["rep_speaker"])
         except Exception:  # one bad call must not stop the rest
             log.exception("bulk re-analysis failed for call %s", call_id)
 
@@ -495,6 +503,8 @@ def export_calls(
                     "; ".join(f"{int(e['start_s']) // 60:02d}:{int(e['start_s']) % 60:02d}" for e in ev),
                     "; ".join(e["speaker"] for e in ev),
                     " | ".join(e["quote"] for e in ev),
+                    r.get("transcription_status"),
+                    "; ".join(f"{g['start_s']:.3f}-{g['end_s']:.3f}s unclear audio" for g in (r.get("unclear_audio") or [])),
                 )
             ]
         )

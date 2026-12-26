@@ -1,0 +1,15 @@
+# Standalone feasibility image only; never selected by the app worker.
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48
+RUN apk add --no-cache libgcc=16.2.0-r5 libstdc++=16.2.0-r5 utf8proc=2.12.0-r1
+COPY pipeline-runtime.lock /opt/diarization/
+COPY sherpa-onnx-offline-speaker-diarization /opt/diarization/bin/
+COPY libonnxruntime.so /opt/diarization/lib/
+ENV LD_LIBRARY_PATH=/opt/diarization/lib
+RUN set -e; cd /opt/diarization; \
+    echo '627963ab17497ef3229f8a3f9a4b2fe75e00b52dd92a67c4e077eac8b6c669c9  bin/sherpa-onnx-offline-speaker-diarization' | sha256sum -c -; \
+    echo 'cfc800d4438f15e8d9017521326776ca7117d8783cb847ccccc2fc61ac4d540f  lib/libonnxruntime.so' | sha256sum -c -; \
+    awk -F: '/^P:/{p=$2}/^V:/{print p"="$2}' /lib/apk/db/installed | sort > /tmp/closure; \
+    cmp /tmp/closure pipeline-runtime.lock; rm /tmp/closure; \
+    if command -v python || command -v python3 || apk info -e sqlite-libs; then exit 1; fi; \
+    chmod 0555 bin/sherpa-onnx-offline-speaker-diarization
+USER 65532:65532

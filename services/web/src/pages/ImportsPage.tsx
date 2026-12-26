@@ -95,7 +95,7 @@ function ImportCard({ item, revision, onRetry }: {
           <p className="meta">{item.source.replaceAll("_", " ")} · {fmtDate(item.created_at)}</p>
         </div>
         <div className="import-actions">
-          <StatusTag status={item.status} />
+          <StatusTag status={item.transcription_status === "partial" ? "partial" : item.status} />
           {item.can_retry && (
             <button type="button" className="btn primary" disabled={retrying} onClick={() => void retry()}>
               {retrying ? "Queuing…" : "Retry import"}
@@ -195,7 +195,7 @@ export function ImportsPage() {
     <div className="imports-page">
       <header className="page-head overview-head">
         <div>
-          <h1>Imports</h1>
+          <h1>Imports &amp; recovery</h1>
           <p>Track calls accepted from uploads and connectors, and retry failed processing.</p>
         </div>
         <Link className="btn primary" to="/?add=1">+ Add a call</Link>
@@ -248,12 +248,18 @@ export function ImportsPage() {
       ) : (
         <>
           <section className="import-list" aria-label="Import results">
-            {data.imports.length ? data.imports.map((item) => (
-              <ImportCard key={item.id} item={item} revision={revision} onRetry={(name) => {
-                setNotice(`Retry queued · ${name}`);
-                setRevision((value) => value + 1);
-              }} />
-            )) : (
+            {data.imports.length ? [
+              { label: "Action Required", items: data.imports.filter((item) => item.status === "failed") },
+              { label: "Processing & completed queue", items: data.imports.filter((item) => item.status !== "failed") },
+            ].filter((group) => group.items.length > 0).flatMap((group) => [
+                <h2 key={group.label} className="import-group-title">{group.label} <span className="count">{group.items.length} on this page</span></h2>,
+                ...group.items.map((item) => (
+                  <ImportCard key={item.id} item={item} revision={revision} onRetry={(name) => {
+                    setNotice(`Retry queued · ${name}`);
+                    setRevision((value) => value + 1);
+                  }} />
+                ))
+            ]) : (
               <div className="panel empty">
                 <p>{status ? "No imports match this status." : "No calls have been imported."}</p>
                 {status ? <Link to="/imports">Show all imports</Link> : <Link to="/?add=1">Import your first call</Link>}

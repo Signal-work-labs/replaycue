@@ -52,3 +52,57 @@ it("reopens the transcript and focuses the cited line even when a search hid it"
   await user.type(search, "missing");
   expect(screen.getByText(/No transcript lines match/)).toBeVisible();
 });
+
+it("does not present unverified native recording speakers as real participants or reps", async () => {
+  window.location.hash = "#/calls/unverified";
+  const responses: Record<string, unknown> = {
+    "/auth/me": { actor: "key:fixture", org_id: "fixture", admin: true, semantic_search: false },
+    "/health": { status: "ok", version: "0.8.0" }, "/v1/deals": [],
+    "/v1/calls/unverified": {
+      id: "unverified", call_id: "Public sample", source: "upload", status: "done", duration_s: 20,
+      created_at: "2026-12-26T10:00:00Z", has_recording: true, recording_link: "/recording",
+      rep_speaker: null, speaker_attribution: "unverified", speakers: ["Unverified speaker"],
+      segments: [{id: 0, start_s: 1, speaker: "Unverified speaker", text: "Review the original audio."}],
+      stats: { speaker_attribution: "unverified" }, talk_share: {}, summary: "Transcription complete.",
+      comments: [], trackers: [], insights: [], deal: null,
+    },
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => new Response(JSON.stringify(responses[String(input)] ?? {}), {
+    status: String(input) in responses ? 200 : 404, headers: { "content-type": "application/json" },
+  }));
+  render(<App />);
+  expect(await screen.findByText(/Speaker identities are unverified/)).toBeVisible();
+  expect(screen.getByText("Review the original audio.")).toBeVisible();
+  expect(screen.queryByText("Primary rep")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Draft follow-up email" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Speaker timeline" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: /Call score/ })).not.toBeInTheDocument();
+});
+
+it("shows partial transcripts with timestamped unclear-audio markers without inventing spoken text", async () => {
+  window.location.hash = "#/calls/partial";
+  const responses: Record<string, unknown> = {
+    "/auth/me": { actor: "key:fixture", org_id: "fixture", admin: true, semantic_search: false },
+    "/health": { status: "ok", version: "0.8.0" }, "/v1/deals": [],
+    "/v1/calls/partial": {
+      id: "partial", call_id: "Partial sample", source: "upload", status: "done", duration_s: 100,
+      created_at: "2026-12-26T10:00:00Z", has_recording: true, recording_link: "/recording",
+      rep_speaker: null, speaker_attribution: "unverified", transcription_status: "partial",
+      unclear_audio: [{start_s: 62.022, end_s: 62.842}], speakers: ["Unverified speaker"],
+      segments: [{id:0,start_s:1,speaker:"Unverified speaker",text:"First confident line"},
+                 {id:1,start_s:70,speaker:"Unverified speaker",text:"Last confident line"}],
+      stats: {speaker_attribution:"unverified",transcription_status:"partial"}, talk_share:{}, summary:"Partial transcript.",
+      comments:[],trackers:[],insights:[],deal:null,
+    },
+  };
+  vi.spyOn(globalThis,"fetch").mockImplementation(async input=>new Response(JSON.stringify(responses[String(input)]??{}),{
+    status:String(input) in responses?200:404,headers:{"content-type":"application/json"},
+  }));
+  render(<App />);
+  expect(await screen.findByText("Partial transcript", {exact:true})).toBeVisible();
+  expect(screen.getByText("First confident line")).toBeVisible();
+  expect(screen.getByText("Last confident line")).toBeVisible();
+  expect(screen.getByText("[Untranscribed interval — listen to the recording]")).toBeVisible();
+  expect(screen.getByRole("button",{name:/Listen to unclear audio at 01:02\.022/})).toBeVisible();
+  expect(screen.queryByText("Transcription complete.")).not.toBeInTheDocument();
+});

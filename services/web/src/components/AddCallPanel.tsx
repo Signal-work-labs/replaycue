@@ -16,9 +16,6 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [audioName, setAudioName] = useState("");
-  const [repName, setRepName] = useState("");
-  const [customerName, setCustomerName] = useState("");
-  const [repChannel, setRepChannel] = useState<"left" | "right">("left");
 
   const [textName, setTextName] = useState("");
   const [transcript, setTranscript] = useState("");
@@ -27,9 +24,6 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
   const pasteTabId = useId();
   const fileId = useId();
   const audioNameId = useId();
-  const repNameId = useId();
-  const customerNameId = useId();
-  const repChannelId = useId();
   const textNameId = useId();
   const transcriptId = useId();
 
@@ -46,9 +40,6 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
       const form = new FormData();
       form.append("file", file);
       if (audioName.trim()) form.append("call_id", audioName.trim());
-      form.append("rep_name", repName.trim());
-      form.append("customer_name", customerName.trim());
-      form.append("rep_channel", repChannel);
       const queued = await api.uploadRecording(form);
       if (fileRef.current) fileRef.current.value = "";
       setAudioName("");
@@ -174,55 +165,15 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
                     placeholder="e.g. acme-discovery-1"
                   />
                 </div>
-                <div style={{ flex: "0 0 auto", minWidth: 150 }}>
-                  <label htmlFor={repChannelId} style={{ marginTop: 0 }}>
-                    Rep is on the
-                  </label>
-                  <select
-                    id={repChannelId}
-                    value={repChannel}
-                    onChange={(e) => setRepChannel(e.target.value as "left" | "right")}
-                  >
-                    <option value="left">Left channel</option>
-                    <option value="right">Right channel</option>
-                  </select>
-                </div>
               </div>
-
               <div className="add-row" style={{ marginTop: 10 }}>
-                <div>
-                  <label htmlFor={repNameId} style={{ marginTop: 0 }}>
-                    Rep's name (optional)
-                  </label>
-                  <input
-                    type="text"
-                    id={repNameId}
-                    value={repName}
-                    onChange={(e) => setRepName(e.target.value)}
-                    placeholder="e.g. Alex"
-                    maxLength={40}
-                  />
-                </div>
-                <div>
-                  <label htmlFor={customerNameId} style={{ marginTop: 0 }}>
-                    Customer's name (optional)
-                  </label>
-                  <input
-                    type="text"
-                    id={customerNameId}
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g. Priya"
-                    maxLength={40}
-                  />
-                </div>
                 <button className="btn primary" type="submit" disabled={busy}>
                   Upload and analyze
                 </button>
               </div>
               <p className="help">
-                Stereo phone recordings get one speaker per channel; for mono recordings, rename speakers on the call
-                page afterwards. Nothing leaves your servers.
+                Recordings are transcribed with timestamps, without automatic speaker identification.
+                Paste a transcript with known speaker names to use speaker-specific analysis.
               </p>
             </div>
           </div>

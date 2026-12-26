@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from . import trackers
-from .models import CallReport, Segment, Transcript
+from .models import AudioGap, CallReport, Segment, Transcript, UNVERIFIED_SPEAKER
 
 POOL_MAX_SIZE = 10  # per process; FastAPI's threadpool waits for a free connection beyond this
 _pools: dict[str, ConnectionPool] = {}
@@ -46,8 +46,10 @@ def connect(database_url: str) -> AbstractContextManager[psycopg.Connection]:
     return pool.connection()
 
 
-# A job claimed longer ago than this is assumed to belong to a crashed worker and is retried.
+# The immutable claim timestamp fences attempts. Renewal updates a separate
+# column so an active multi-hour job is not reclaimed or counted as another import.
 STALE_CLAIM = "2 hours"
+FRESH_CLAIM = f"COALESCE(claim_heartbeat_at, claimed_at) >= clock_timestamp() - interval '{STALE_CLAIM}'"
 
 
 def _insert_results(conn: psycopg.Connection, call_id: UUID, transcript: Transcript, report: CallReport) -> None:
@@ -100,13 +102,13 @@ def create_queued_call(
         )
 
 
-def set_recording_key(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime, key: str) -> None:
+def set_recording_key(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime, key: str) -> bool:
     with conn.transaction():
-        conn.execute(
+        return bool(conn.execute(
             "UPDATE calls SET recording_key = %s, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
-            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
             (key, call_id, claimed_at),
-        )
+        ).rowcount)
 
 
 def recording_key(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> str | None:
@@ -759,13 +761,24 @@ def claim_job(conn: psycopg.Connection) -> dict[str, Any] | None:
     """Atomically take the oldest queued (or stale) audio job; safe with several workers."""
     with conn.transaction():
         return conn.execute(
-            "UPDATE calls SET status = 'processing', claimed_at = clock_timestamp(), error = NULL, import_failure_code = NULL"
+            "UPDATE calls SET status = 'processing', claimed_at = clock_timestamp(), claim_heartbeat_at = clock_timestamp(), error = NULL, import_failure_code = NULL"
             " WHERE id = (SELECT id FROM calls"
             "   WHERE status = 'queued'"
-            f"     OR (status = 'processing' AND claimed_at < now() - interval '{STALE_CLAIM}')"
+            f"     OR (status = 'processing' AND COALESCE(claim_heartbeat_at, claimed_at) < clock_timestamp() - interval '{STALE_CLAIM}')"
             "   ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)"
             " RETURNING id, org_id, external_id, source, recording_key, recording_url, speaker_names, rep_speaker, claimed_at"
         ).fetchone()
+
+
+def renew_job(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime) -> bool:
+    """Refresh only a still-live attempt. An expired or stolen lease cannot be revived."""
+    with conn.transaction():
+        conn.execute("SET LOCAL statement_timeout = '5s'")
+        return bool(conn.execute(
+            "UPDATE calls SET claim_heartbeat_at = clock_timestamp()"
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
+            (call_id, claimed_at),
+        ).rowcount)
 
 
 def complete_job(
@@ -775,8 +788,8 @@ def complete_job(
     with conn.transaction():
         updated = conn.execute(
             "UPDATE calls SET status = 'done', duration_s = %s, summary = %s, talk_share = %s, rep_speaker = %s,"
-            " stats = %s, claimed_at = NULL, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
-            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            " stats = %s, claimed_at = NULL, claim_heartbeat_at = NULL, recording_url = CASE WHEN source = 'zoom' THEN NULL ELSE recording_url END"
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
             (report.duration_s, report.summary, Jsonb(report.talk_share), rep_speaker, Jsonb(report.stats),
              call_id, claimed_at),
         )
@@ -791,7 +804,7 @@ def complete_job(
 def load_transcript(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> tuple[Transcript, dict[str, Any]] | None:
     """The stored transcript of a call in this org, plus its row (status, external_id, rep_speaker)."""
     call = conn.execute(
-        "SELECT id, external_id, status, rep_speaker FROM calls WHERE id = %s AND org_id = %s", (call_id, org_id)
+        "SELECT id, external_id, status, rep_speaker, duration_s, stats FROM calls WHERE id = %s AND org_id = %s", (call_id, org_id)
     ).fetchone()
     if call is None:
         return None
@@ -799,7 +812,9 @@ def load_transcript(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> tu
         "SELECT idx, start_s, speaker, text FROM segments WHERE call_id = %s ORDER BY idx", (call_id,)
     ).fetchall()
     segments = [Segment(r["idx"], r["start_s"], r["speaker"], r["text"]) for r in rows]
-    return Transcript(call["external_id"] or str(call_id), segments), call
+    gaps = [AudioGap(g["start_s"], g["end_s"]) for g in (call["stats"] or {}).get("unclear_audio", [])]
+    return Transcript(call["external_id"] or str(call_id), segments, media_duration_s=call["duration_s"],
+                      unclear_audio=gaps), call
 
 
 def replace_analysis(
@@ -847,8 +862,8 @@ def fail_job(
 ) -> None:
     with conn.transaction():
         conn.execute(
-            "UPDATE calls SET status = 'failed', error = %s, import_failure_code = %s, claimed_at = NULL"
-            " WHERE id = %s AND status = 'processing' AND claimed_at = %s",
+            "UPDATE calls SET status = 'failed', error = %s, import_failure_code = %s, claimed_at = NULL, claim_heartbeat_at = NULL"
+            f" WHERE id = %s AND status = 'processing' AND claimed_at = %s AND {FRESH_CLAIM}",
             (error[:2000], failure_code, call_id, claimed_at),
         )
 
@@ -857,7 +872,7 @@ def refresh_zoom_import(conn, org_id: UUID, source_ref: str, signed_at_ms: int, 
     """Requeue exactly one failed import when a newer verified Zoom delivery supplies a changed URL."""
     row = conn.execute(
         "UPDATE calls SET recording_url = %s, zoom_delivery_at_ms = %s, status = 'queued', "
-        "claimed_at = NULL, error = NULL, import_failure_code = NULL "
+        "claimed_at = NULL, claim_heartbeat_at = NULL, error = NULL, import_failure_code = NULL "
         "WHERE org_id = %s AND source = 'zoom' AND source_ref = %s "
         "AND status = 'failed' AND import_failure_code = 'source_unavailable' "
         "AND recording_key IS NULL AND recording_url IS DISTINCT FROM %s "
@@ -870,7 +885,7 @@ def refresh_zoom_import(conn, org_id: UUID, source_ref: str, signed_at_ms: int, 
 def retry_import(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> bool:
     """Requeue the existing call once, preserving its import source and identifier."""
     return bool(conn.execute(
-        "UPDATE calls SET status = 'queued', claimed_at = NULL, error = NULL, import_failure_code = NULL"
+        "UPDATE calls SET status = 'queued', claimed_at = NULL, claim_heartbeat_at = NULL, error = NULL, import_failure_code = NULL"
         " WHERE id = %s AND org_id = %s AND status = 'failed'"
         " AND (recording_key IS NOT NULL OR recording_url IS NOT NULL)"
         " AND NOT (source = 'zoom' AND import_failure_code IS NOT DISTINCT FROM 'source_unavailable' AND recording_key IS NULL)",
@@ -884,6 +899,7 @@ def list_imports(
     where, params = _call_filters(org_id, None, status)
     return conn.execute(
         "SELECT c.id, c.external_id, c.source, c.status, c.created_at, c.import_failure_code AS failure_code,"
+        " c.stats->>'transcription_status' AS transcription_status,"
         " c.status = 'failed' AND c.source = 'zoom' AND c.recording_key IS NULL"
         " AND c.import_failure_code IS NOT DISTINCT FROM 'source_unavailable' AS needs_fresh_source,"
         " COALESCE(c.source_ref LIKE 'zoom-recording:%%', false) AS can_resume_from_zoom,"
@@ -956,6 +972,7 @@ def export_rows(conn: psycopg.Connection, org_id: UUID, query: str | None = None
         params.append(tracker_pattern)
     return conn.execute(
         "SELECT c.id, c.external_id, c.created_at, c.source, c.status, c.duration_s,"
+        " c.stats->>'transcription_status' AS transcription_status, c.stats->'unclear_audio' AS unclear_audio,"
         " i.severity, i.kind, i.title, i.detail, i.evidence"
         " FROM calls c LEFT JOIN insights i ON i.call_id = c.id"
         f" WHERE {' AND '.join(where)} ORDER BY c.created_at, c.id, i.idx",
@@ -1071,6 +1088,7 @@ def list_calls(
         params.append(tracker_pattern)
     return conn.execute(
         "SELECT c.id, c.external_id, c.source, c.status, c.duration_s, c.created_at, c.rep_speaker,"
+        " c.stats->>'transcription_status' AS transcription_status,"
         " (c.stats->>'score')::int AS score, count(i.*) AS insight_count,"
         " count(i.*) FILTER (WHERE i.severity = 'high') AS high_count,"
         " count(i.*) FILTER (WHERE i.severity = 'medium') AS medium_count"
@@ -1172,6 +1190,9 @@ def get_call(conn: psycopg.Connection, org_id: UUID, call_id: UUID) -> dict[str,
         "created_at": call["created_at"],
         "duration_s": call["duration_s"],
         "speakers": list(dict.fromkeys(s["speaker"] for s in segments)),
+        "speaker_attribution": "unverified" if any(s["speaker"] == UNVERIFIED_SPEAKER for s in segments) else None,
+        "transcription_status": (call["stats"] or {}).get("transcription_status"),
+        "unclear_audio": (call["stats"] or {}).get("unclear_audio", []),
         "talk_share": call["talk_share"],
         "summary": call["summary"],
         "stats": call["stats"],

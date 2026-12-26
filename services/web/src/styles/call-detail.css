@@ -1,17 +1,17 @@
 /* Signalwork product tokens, scoped to the call-review workspace. */
 .call-workspace.call-review,
 .call-review-header {
-  --accent: #244aca;
-  --accent-light: #1b3ca9;
-  --accent-soft: #e9effe;
+  --accent: #1a40c2;
+  --accent-light: #1a40c2;
+  --accent-soft: #e8ecff;
   --panel: #fff;
-  --panel-alt: #fbfaf7;
-  --bg-deep: #f6f5f1;
-  --text: #18211d;
-  --subtle: #59645d;
-  --muted: #515d56;
-  --line: #daddd6;
-  --line-strong: #b2bbb3;
+  --panel-alt: #f3f5fa;
+  --bg-deep: #f8f9fc;
+  --text: #161822;
+  --subtle: #4a4e5e;
+  --muted: #4a4e5e;
+  --line: #d8dce6;
+  --line-strong: #a8aebd;
   --radius-lg: 12px;
 }
 
@@ -100,8 +100,8 @@
   margin-top: 10px;
   background: var(--accent-soft);
   border: 1px solid transparent;
-  border-inline-start: 3px solid var(--accent);
-  border-radius: 0 6px 6px 0;
+  border-color: var(--line);
+  border-radius: 8px;
   color: var(--accent-light);
   overflow-wrap: anywhere;
 }
@@ -159,7 +159,7 @@
 
 @media screen and (min-width: 1010px) {
   .call-workspace.call-review {
-    grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
   }
   .call-workspace.call-review.expanded { grid-template-columns: minmax(0, 1fr); }
   .call-review .call-context {
@@ -180,3 +180,9 @@
   .call-review .ev.call-evidence { border-color: #ccc; background: #fff; color: #000; }
   .call-review .call-evidence-action { display: none; }
 }
+
+/* Incomplete transcription is separate from spoken text or speaker identity. */
+.partial-transcript-notice, .unclear-audio-card { border: 1px solid var(--medium); border-radius: var(--radius); background: var(--medium-soft); color: var(--text); }
+.partial-transcript-notice { padding: 10px 12px; margin: 0 0 12px; }
+.partial-transcript-notice p { margin: 4px 0 0; font-size: 13px; }
+.unclear-audio-card .seg-body { color: var(--muted); font-style: italic; }

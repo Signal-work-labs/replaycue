@@ -6,6 +6,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+UNVERIFIED_SPEAKER = "Unverified speaker"
+
+
 def format_timestamp(seconds: float) -> str:
     """Render seconds as m:ss, or h:mm:ss for calls longer than an hour."""
     total = int(seconds)
@@ -22,16 +25,25 @@ class Segment:
     text: str
 
 
+@dataclass(frozen=True)
+class AudioGap:
+    start_s: float
+    end_s: float
+
+
 @dataclass
 class Transcript:
     call_id: str
     segments: list[Segment]
     stereo: bool = False  # speakers come from stereo channels (Speaker 1 = left, Speaker 2 = right)
+    media_duration_s: float | None = None  # validated recording duration, when supplied by ASR
+    unclear_audio: list[AudioGap] = field(default_factory=list)
 
     @property
     def duration_s(self) -> float:
-        """Approximate duration: the start time of the last segment."""
-        return self.segments[-1].start_s if self.segments else 0.0
+        """Exact recording duration if provided; otherwise approximate by the last turn."""
+        return self.media_duration_s if self.media_duration_s is not None else (
+            self.segments[-1].start_s if self.segments else 0.0)
 
     @property
     def speakers(self) -> list[str]:
@@ -40,6 +52,11 @@ class Transcript:
             if seg.speaker not in seen:
                 seen.append(seg.speaker)
         return seen
+
+    @property
+    def speaker_attribution_unverified(self) -> bool:
+        # Reserved marker persists in segment rows, including across re-analysis.
+        return any(s.speaker == UNVERIFIED_SPEAKER for s in self.segments)
 
     def talk_share(self) -> dict[str, float]:
         """Fraction of spoken words per speaker (sums to ~1.0)."""

@@ -1,0 +1,19 @@
+[package]
+name = "replaycue-audio-decode"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# Only codecs/containers needed to exercise ReplayCue imports. No FFmpeg bindings.
+symphonia = { version = "=0.6.1", default-features = false, features = ["aac", "isomp4", "mp3", "wav", "pcm", "flac", "ogg", "vorbis", "mkv"] }
+hound = "=3.5.1"
+
+# Opus is separate from FFmpeg. Use the Symphonia-compatible adapter and pin
+# the bundled libopus bindings so the native version is inspectable.
+symphonia-adapter-libopus = { version = "=0.3.0", optional = true }
+opusic-sys = { version = "=0.7.9", optional = true }
+
+[features]
+default = []
+opus = ["dep:symphonia-adapter-libopus", "dep:opusic-sys"]

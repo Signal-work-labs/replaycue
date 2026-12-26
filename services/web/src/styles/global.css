@@ -1,32 +1,37 @@
+/* Fonts from the approved Stitch visual system, served locally under SIL OFL. */
+@font-face { font-family: Commissioner; src: url("../assets/fonts/commissioner-latin.woff2") format("woff2"); font-style: normal; font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Red Hat Display"; src: url("../assets/fonts/red-hat-display-latin.woff2") format("woff2"); font-style: normal; font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Reddit Mono"; src: url("../assets/fonts/reddit-mono-latin.woff2") format("woff2"); font-style: normal; font-weight: 400 600; font-display: swap; }
+
 :root {
   color-scheme: light dark;
-  --bg: #f4f6fa;
-  --bg-deep: #f1f4f9;
+  --bg: #f8f9fc;
+  --bg-deep: #f3f5fa;
   --panel: #fff;
-  --panel-alt: #f8fafd;
-  --raised: #eaf0f8;
-  --raised-hi: #dce6f4;
-  --text: #16243b;
-  --muted: #4e5f77;
-  --subtle: #596a82;
-  --line: #e0e6ef;
-  --line-strong: #cbd5e3;
+  --panel-alt: #f3f5fa;
+  --raised: #eceff6;
+  --raised-hi: #e4e8f1;
+  --text: #161822;
+  --muted: #4a4e5e;
+  --subtle: #4a4e5e;
+  --line: #d8dce6;
+  --line-strong: #a8aebd;
 
-  --accent: #244dd2;
-  --accent-light: #2446b1;
+  --accent: #1a40c2;
+  --accent-light: #1a40c2;
   --on-accent: #fff;
-  --accent-soft: #edf2ff;
+  --accent-soft: #e8ecff;
 
-  --high: #a82937;
-  --high-soft: #fcecef;
-  --medium: #8c4c0c;
-  --medium-soft: #fff2dc;
-  --low: #176643;
-  --low-soft: #e6f5ee;
-  --info: #2446b1;
-  --info-soft: #edf2ff;
+  --high: #ba1a1a;
+  --high-soft: #ffdad6;
+  --medium: #78350f;
+  --medium-soft: #fef3c7;
+  --low: #14532d;
+  --low-soft: #dcfce7;
+  --info: #1a40c2;
+  --info-soft: #e8ecff;
 
-  --mark: #e3ebff;
+  --mark: #e8ecff;
   --spk-a: #ac611b;
   --spk-b: #a03264;
   --bar: #496ce0;
@@ -34,11 +39,12 @@
   --bar-amber: #ac611b;
   --grid: #e4e9f1;
 
-  --radius: 10px;
-  --radius-lg: 14px;
-  --shadow: 0 1px 3px rgba(22, 36, 59, 0.05);
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow: 0 1px 3px rgba(22, 24, 34, 0.035);
+  --font-sans: "Commissioner", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Red Hat Display", "Commissioner", system-ui, sans-serif;
+  --font-mono: "Reddit Mono", ui-monospace, Menlo, monospace;
 
   accent-color: var(--accent);
 }
@@ -2459,3 +2465,5 @@ dialog.confirm-dialog .dialog-actions {
   .seg-ctl button[aria-pressed="true"],
   .tabs .tab[aria-selected="true"] { background: var(--raised-hi); color: var(--text); }
 }
+
+.status.st-partial { background: var(--medium-soft); color: var(--medium); border: 1px solid var(--medium); }

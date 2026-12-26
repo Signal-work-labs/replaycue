@@ -1,0 +1,12 @@
+# Research-only worker overlay, applied after isolated qualification overlays.
+# Do not apply to the live controller.
+services:
+  api:
+    environment:
+      CALLSIGHT_ASR_PROVIDER: native_ct2_diarized
+  worker:
+    environment:
+      CALLSIGHT_ASR_PROVIDER: native_ct2_diarized
+      CALLSIGHT_DIARIZATION: sherpa
+  native-asr:
+    command: ["/usr/local/bin/native-asr", "--socket-diarized", "/socket/asr.sock", "/fixtures/model", "/fixtures/vad.onnx", "${REPLAYCUE_MODEL_KIND:?}", "${REPLAYCUE_LANGUAGE:?}", "/spool"]

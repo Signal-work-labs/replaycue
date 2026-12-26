@@ -370,12 +370,20 @@ export function CallDetailPage() {
   }
   if (!call) return <p className="meta">Loading…</p>;
 
+  const gaps = call.unclear_audio ?? [];
+  const partialTranscript = call.transcription_status === "partial" || gaps.length > 0;
+  const transcriptRows = [
+    ...filteredSegments.map(segment => ({ kind: "line" as const, start: segment.start_s, segment })),
+    ...gaps.map((gap,index) => ({ kind: "gap" as const, start: gap.start_s, gap, index })),
+  ].sort((a,b) => a.start-b.start || Number(a.kind === "line")-Number(b.kind === "line"));
+  const preciseTime = (seconds: number) => `${fmtTime(Math.floor(seconds))}.${String(Math.floor((seconds%1)*1000+1e-6)).padStart(3,"0")}`;
   const speakers = call.speakers || [];
   const spkIndex = (name: string) => Math.max(0, speakers.indexOf(name)) % 2;
   const spkVar = (name: string) => (spkIndex(name) === 0 ? "var(--spk-a)" : "var(--spk-b)");
-  const shareEntries = Object.entries(call.talk_share || {});
+  const shareEntries = Object.entries(call.speaker_attribution === "unverified" || speakers.includes("Unverified speaker") ? {} : call.talk_share || {});
 
-  const st = call.stats;
+  const unverifiedSpeakers = call.speaker_attribution === "unverified" || speakers.includes("Unverified speaker");
+  const st = !unverifiedSpeakers && call.stats && "score" in call.stats ? call.stats : null;
   const repName = st?.rep || call.rep_speaker || speakers[0] || "Rep";
   const repSharePct =
     call.talk_share && call.talk_share[repName] != null
@@ -647,7 +655,7 @@ export function CallDetailPage() {
         <div className="call-review-heading">
           <h1>{call.call_id || shortId(call.id)}</h1>
           <div className="call-review-meta">
-            <StatusTag status={call.status} />
+            <StatusTag status={partialTranscript ? "partial" : call.status} />
             <Chip severity="info">{call.source}</Chip>
             <span className="meta">
               {call.duration_s == null ? "Length unknown" : fmtTime(call.duration_s)}
@@ -704,148 +712,20 @@ export function CallDetailPage() {
       ) : (
         <>
         {searchParams.get("first") === "1" && <section className="panel first-call-ready">
-          <div><h2>Your first call is ready</h2><p>Choose an evidence quote to jump to the exact line in the transcript.</p></div>
+          <div><h2>{partialTranscript ? "Your first call has a partial transcript" : "Your first call is ready"}</h2><p>{partialTranscript ? "Review the marked unclear audio before relying on the transcript." : "Choose an evidence quote to jump to the exact line in the transcript."}</p></div>
           <Link className="btn" to="/reviews">Open Review Inbox</Link>
         </section>}
         <div className={`call-workspace call-review${expanded ? " expanded" : ""}`}>
-          {/* Evidence first in both visual and keyboard order */}
-          {!expanded && (
-            <aside className="rail-panel call-evidence-rail" aria-label="Insights and comments">
-              <div>
-                <h2 className="call-rail-heading">Call evidence</h2>
-                <p className="call-panel-note">Choose a quote to find it in the transcript.</p>
-              </div>
-              <div className="seg-ctl no-print" role="group" aria-label="Inspector tab">
-                <button
-                  type="button"
-                  aria-pressed={rightTab === "highlights"}
-                  onClick={() => setRightTab("highlights")}
-                >
-                  Highlights
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={rightTab === "comments"}
-                  onClick={() => setRightTab("comments")}
-                >
-                  Comments
-                  {call.comments.length > 0 && <span className="notif-dot" />}
-                </button>
-              </div>
-
-              {rightTab === "highlights" ? (
-                <>
-                  {call.insights.length ? (
-                    <div>
-                      {GROUPS.map(([title, sevs]) => {
-                        const items = call.insights.filter((i) => sevs.includes(i.severity));
-                        if (!items.length) return null;
-                        return (
-                          <section key={title} className="group" aria-label={title}>
-                            <h2 className="group-title">
-                              {title}
-                              <Chip severity={sevs[0]}>{String(items.length)}</Chip>
-                            </h2>
-                            {items.map((item, index) => renderInsightCard(item, index))}
-                          </section>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="empty">No insights for this call.</p>
-                  )}
-
-                  {call.trackers.length > 0 && (
-                    <section className="group" aria-label="Trackers">
-                      <h2 className="group-title">
-                        Trackers
-                        <Chip severity="info">{String(call.trackers.length)}</Chip>
-                      </h2>
-                      {call.trackers.map((t, idx) =>
-                        renderInsightCard(
-                          {
-                            title: `${t.name}: ${t.count} mention${t.count === 1 ? "" : "s"}`,
-                            detail: null,
-                            severity: "info",
-                            evidence: t.hits,
-                          },
-                          idx,
-                          "trackers",
-                        ),
-                      )}
-                    </section>
-                  )}
-                </>
-              ) : (
-                <div>
-                  {call.comments.length === 0 ? (
-                    <p className="empty">No comments yet. Select a line or add one below.</p>
-                  ) : (
-                    call.comments.map((c) => {
-                      const seg = call.segments.find((s) => s.id === c.segment_id);
-                      const canDelete = Boolean(me && (me.admin || (me.subject ?? me.actor) === c.author_subject));
-                      return (
-                        <div key={c.id} className="comment" style={{ marginTop: 0, marginBottom: 8 }}>
-                          <div className="meta">
-                            {`${formatActor(c.author)} · ${fmtDate(c.created_at)} `}
-                            {seg && (
-                              <button
-                                type="button"
-                                className="link"
-                                style={{ marginRight: 6 }}
-                                onClick={() => jump(seg.id, seg.start_s, false)}
-                              >
-                                {fmtTime(seg.start_s)}
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                className="link"
-                                aria-label="Delete comment"
-                                onClick={() => handleDeleteComment(c.id)}
-                              >
-                                Delete
-                              </button>
-                            )}
-                          </div>
-                          <div>{c.body}</div>
-                        </div>
-                      );
-                    })
-                  )}
-
-                  {call.segments.length > 0 && (
-                    <form onSubmit={handleRailCommentSubmit} style={{ marginTop: 12 }}>
-                      <label htmlFor="rail-comment-box" style={{ marginTop: 0 }}>
-                        Add coaching note
-                      </label>
-                      <textarea
-                        id="rail-comment-box"
-                        maxLength={2000}
-                        style={{ minHeight: 68, fontFamily: "inherit" }}
-                        placeholder="Add a comment on this call…"
-                        value={railNoteBody}
-                        onChange={(e) => setRailNoteBody(e.target.value)}
-                      />
-                      <div className="row-actions">
-                        <button className="btn primary" type="submit" disabled={commentBusy || !railNoteBody.trim()}>
-                          Post comment
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              )}
-            </aside>
-          )}
-
           {/* Center stage: Transcript / Summary tabs, segment cards, interactive player + speaker tracks */}
           <section className="stage-panel" aria-label="Recording and transcript">
             <div className="call-stage-title">
               <h2 className="call-rail-heading">Recording &amp; transcript</h2>
               <span className="call-panel-note">{call.segments.length} {call.segments.length === 1 ? "line" : "lines"}</span>
             </div>
+            {partialTranscript && <div className="partial-transcript-notice" role="status">
+              <strong>Partial transcript</strong>
+              <p>{gaps.length} unclear {gaps.length === 1 ? "interval" : "intervals"}. Uncertain words were not guessed. Select a marker to listen to the original audio.</p>
+            </div>}
             <div className="stage-head no-print">
               <div className="seg-ctl" role="group" aria-label="Stage view">
                 <button
@@ -942,16 +822,25 @@ export function CallDetailPage() {
             {stageTab === "summary" ? (
               <div className="summary-preview">
                 <h3>
-                  <SparklesIcon /> AI Call Summary
+                  <SparklesIcon /> {partialTranscript ? "Transcript status" : "AI Call Summary"}
                 </h3>
                 <p>{call.summary || "No summary generated for this call yet."}</p>
               </div>
             ) : (
               <div className="transcript-cards" tabIndex={0} aria-label="Transcript">
-                {filteredSegments.length === 0 ? (
+                {transcriptRows.length === 0 ? (
                   <p className="empty">No transcript lines match your search.</p>
                 ) : (
-                  filteredSegments.map((s) => {
+                  transcriptRows.map((row) => {
+                    if (row.kind === "gap") return <div key={`gap-${row.index}`} className="seg-card unclear-audio-card" role="note">
+                      <div className="seg-card-top">
+                        <button type="button" className="ts" aria-label={`Listen to unclear audio at ${preciseTime(row.gap.start_s)}`} disabled={!call.recording_link}
+                          onClick={() => { selectRange(null); jump(-1,row.gap.start_s,true,false); }}>{preciseTime(row.gap.start_s)} – {preciseTime(row.gap.end_s)}</button>
+                        <strong>Unclear audio</strong>
+                      </div>
+                      <div className="seg-body">[Untranscribed interval — listen to the recording]</div>
+                    </div>;
+                    const s = row.segment;
                     const segComments = call.comments.filter((c) => c.segment_id === s.id);
                     const isPicked = Boolean(sel && s.id >= sel.from && s.id <= sel.to);
                     const isHit = hitSegId === s.id;
@@ -1125,7 +1014,7 @@ export function CallDetailPage() {
                   </div>
                 </div>
 
-                {speakers.length > 0 && call.segments.length > 0 && (
+                {!unverifiedSpeakers && speakers.length > 0 && call.segments.length > 0 && (
                   <div className="speaker-tracks" aria-label="Speaker timeline">
                     {speakers.slice(0, 4).map((spk) => {
                       const turns = call.segments
@@ -1169,6 +1058,138 @@ export function CallDetailPage() {
             )}
           </section>
 
+          {/* Evidence inspector: select a quote to find it in the transcript */}
+          {!expanded && (
+            <aside className="rail-panel call-evidence-rail" aria-label="Insights and comments">
+              <div>
+                <h2 className="call-rail-heading">Call evidence</h2>
+                <p className="call-panel-note">Choose a quote to find it in the transcript.</p>
+              </div>
+              <div className="seg-ctl no-print" role="group" aria-label="Inspector tab">
+                <button
+                  type="button"
+                  aria-pressed={rightTab === "highlights"}
+                  onClick={() => setRightTab("highlights")}
+                >
+                  Highlights
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={rightTab === "comments"}
+                  onClick={() => setRightTab("comments")}
+                >
+                  Comments
+                  {call.comments.length > 0 && <span className="notif-dot" />}
+                </button>
+              </div>
+
+              {rightTab === "highlights" ? (
+                <>
+                  {call.insights.length ? (
+                    <div>
+                      {GROUPS.map(([title, sevs]) => {
+                        const items = call.insights.filter((i) => sevs.includes(i.severity));
+                        if (!items.length) return null;
+                        return (
+                          <section key={title} className="group" aria-label={title}>
+                            <h2 className="group-title">
+                              {title}
+                              <Chip severity={sevs[0]}>{String(items.length)}</Chip>
+                            </h2>
+                            {items.map((item, index) => renderInsightCard(item, index))}
+                          </section>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="empty">No insights for this call.</p>
+                  )}
+
+                  {call.trackers.length > 0 && (
+                    <section className="group" aria-label="Trackers">
+                      <h2 className="group-title">
+                        Trackers
+                        <Chip severity="info">{String(call.trackers.length)}</Chip>
+                      </h2>
+                      {call.trackers.map((t, idx) =>
+                        renderInsightCard(
+                          {
+                            title: `${t.name}: ${t.count} mention${t.count === 1 ? "" : "s"}`,
+                            detail: null,
+                            severity: "info",
+                            evidence: t.hits,
+                          },
+                          idx,
+                          "trackers",
+                        ),
+                      )}
+                    </section>
+                  )}
+                </>
+              ) : (
+                <div>
+                  {call.comments.length === 0 ? (
+                    <p className="empty">No comments yet. Select a line or add one below.</p>
+                  ) : (
+                    call.comments.map((c) => {
+                      const seg = call.segments.find((s) => s.id === c.segment_id);
+                      const canDelete = Boolean(me && (me.admin || (me.subject ?? me.actor) === c.author_subject));
+                      return (
+                        <div key={c.id} className="comment" style={{ marginTop: 0, marginBottom: 8 }}>
+                          <div className="meta">
+                            {`${formatActor(c.author)} · ${fmtDate(c.created_at)} `}
+                            {seg && (
+                              <button
+                                type="button"
+                                className="link"
+                                style={{ marginRight: 6 }}
+                                onClick={() => jump(seg.id, seg.start_s, false)}
+                              >
+                                {fmtTime(seg.start_s)}
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                className="link"
+                                aria-label="Delete comment"
+                                onClick={() => handleDeleteComment(c.id)}
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                          <div>{c.body}</div>
+                        </div>
+                      );
+                    })
+                  )}
+
+                  {call.segments.length > 0 && (
+                    <form onSubmit={handleRailCommentSubmit} style={{ marginTop: 12 }}>
+                      <label htmlFor="rail-comment-box" style={{ marginTop: 0 }}>
+                        Add coaching note
+                      </label>
+                      <textarea
+                        id="rail-comment-box"
+                        maxLength={2000}
+                        style={{ minHeight: 68, fontFamily: "inherit" }}
+                        placeholder="Add a comment on this call…"
+                        value={railNoteBody}
+                        onChange={(e) => setRailNoteBody(e.target.value)}
+                      />
+                      <div className="row-actions">
+                        <button className="btn primary" type="submit" disabled={commentBusy || !railNoteBody.trim()}>
+                          Post comment
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+            </aside>
+          )}
+
           {/* Supporting rail: Participants, CRM Info, Call Details, Follow-up, Speakers */}
           <aside className="rail-panel call-context" aria-label="Call details and CRM">
             <div className="call-context-heading">
@@ -1178,9 +1199,9 @@ export function CallDetailPage() {
             <div className="rail-section">
               <div className="rail-title">
                 <span>Participants</span>
-                <span className="mono">{speakers.length} total</span>
+                {!unverifiedSpeakers && <span className="mono">{speakers.length} total</span>}
               </div>
-              <div className="avatars" aria-label="Speakers on call">
+              {unverifiedSpeakers ? <p className="meta" role="status">Speaker identities are unverified. The recording has been transcribed without automatic speaker labels.</p> : <div className="avatars" aria-label="Speakers on call">
                 {speakers.slice(0, 4).map((spk) => (
                   <span
                     key={spk}
@@ -1193,7 +1214,7 @@ export function CallDetailPage() {
                 {speakers.length > 4 && (
                   <span className="avatar-circle">+{speakers.length - 4}</span>
                 )}
-              </div>
+              </div>}
             </div>
 
             <div className="rail-section">
@@ -1252,11 +1273,11 @@ export function CallDetailPage() {
               <div className="rail-title">
                 <span>Call details</span>
               </div>
-              <div className="rep-pill">
+              {unverifiedSpeakers ? <p className="meta">Speaker-specific metrics, scores and follow-up drafts are unavailable for this recording.</p> : <div className="rep-pill">
                 <span className="dot" />
                 <span>{repName}</span>
                 <span className="meta" style={{ marginLeft: "auto" }}>Primary rep</span>
-              </div>
+              </div>}
 
               {shareEntries.length > 0 && (
                 <div style={{ marginBottom: 10 }}>
@@ -1371,7 +1392,7 @@ export function CallDetailPage() {
               )}
             </div>
 
-            {call.segments.length > 0 && (
+            {!unverifiedSpeakers && call.segments.length > 0 && (
               <div className="rail-section no-print">
                 <div className="rail-title">
                   <span>Follow-up</span>
@@ -1407,7 +1428,7 @@ export function CallDetailPage() {
               </div>
             )}
 
-            {speakers.length > 0 && (
+            {!unverifiedSpeakers && speakers.length > 0 && (
               <div className="rail-section no-print">
                 <div className="rail-title">
                   <span>Speakers</span>

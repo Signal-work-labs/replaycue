@@ -1,0 +1,22 @@
+# Explicit V4 qualification derivative. Never used by default production compose.
+ARG NATIVE
+FROM ${NATIVE} AS native
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48 AS build
+RUN apk add --no-cache build-base=1-r11
+COPY sherpa-onnx /include/sherpa-onnx
+COPY libsherpa-onnx-c-api.so libonnxruntime.so /opt/diarization/lib/
+COPY diarize.cpp /src/
+RUN cd /opt/diarization/lib && \
+    echo '4bf81b30ff6d09d789bda03adb2aee16a00bcf80af258ff1715cb1d5557d7be0  libsherpa-onnx-c-api.so' | sha256sum -c - && \
+    echo 'cfc800d4438f15e8d9017521326776ca7117d8783cb847ccccc2fc61ac4d540f  libonnxruntime.so' | sha256sum -c - && \
+    echo '584fab7e0a2e5efc2655fcf181f5949bf2fb506fbec0994c042cdf57b3ed277b  /include/sherpa-onnx/c-api/c-api.h' | sha256sum -c - && \
+    g++ -std=c++17 -O2 -I/include /src/diarize.cpp -L/opt/diarization/lib -lsherpa-onnx-c-api -lonnxruntime -Wl,--disable-new-dtags,-rpath,/opt/diarization/lib -Wl,-rpath-link,/opt/diarization/lib -o /replaycue-diarize
+FROM native AS candidate
+USER 0:0
+COPY --from=build /opt/diarization/lib /opt/diarization/lib
+COPY --from=build /replaycue-diarize /opt/diarization/bin/
+# Only the helper's dynamic loader gets the vendor runtime search path; the
+# main ASR continues using its separately pinned CTranslate2/ORT closure.
+RUN chmod 0555 /opt/diarization/bin/replaycue-diarize && \
+    /lib/ld-linux-aarch64.so.1 --list /opt/diarization/bin/replaycue-diarize
+USER 65532:65532

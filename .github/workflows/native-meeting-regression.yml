@@ -1,0 +1,61 @@
+name: Quick ARM64 meeting recovery regression (not a release)
+on:
+  pull_request:
+    paths:
+      - 'experiments/native-ct2-asr/**'
+      - 'experiments/direct-ct2-asr/**'
+      - 'experiments/ffmpeg-free-asr/decoder/**'
+      - '.github/workflows/native-meeting-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-meeting-regression-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-meeting-regression:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Audit exact dependencies and native sources
+        run: python3 experiments/direct-ct2-asr/security_check.py
+      - name: Build locked Rust decoder
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 test --release --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --locked --features opus
+          cargo +1.96.0 build --manifest-path experiments/ffmpeg-free-asr/decoder/Cargo.toml --release --locked --features opus
+      - name: Build isolated ARM64 reference (test and vendor binary donor only)
+        run: |
+          set -euo pipefail
+          ctx="$RUNNER_TEMP/ct2-image"
+          mkdir -p "$ctx"
+          cp experiments/direct-ct2-asr/{Dockerfile.wolfi,wolfi-arm64.lock,requirements.txt,direct.py,test_direct.py,test_decoder.py,stress_long.py} "$ctx/"
+          cp services/api/requirements-build.txt "$ctx/"
+          cp experiments/ffmpeg-free-asr/decoder/target/release/replaycue-audio-decode "$ctx/decoder"
+          docker build --platform linux/arm64 -f "$ctx/Dockerfile.wolfi" --tag replaycue-ct2-reference "$ctx"
+      - name: Build and verify exact native runtime
+        run: bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-reference
+      - name: Fetch pinned multilingual model and VAD
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/meeting-assets"
+          small="$RUNNER_TEMP/multilingual-small"
+          mkdir -p "$assets" "$small"
+          for f in config.json model.bin tokenizer.json vocabulary.txt; do
+            curl -fLSs --retry 3 --max-time 600 "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/$f" -o "$small/$f"
+          done
+          curl -fLSs --retry 3 --max-time 120 https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/src/silero_vad/data/silero_vad_16k_op15.onnx -o "$assets/vad.onnx"
+          echo "59892301a48e373121ff29ef512598b4e5ff7ebba1a461e05d490fb3c21b354b  $assets/vad.onnx" | sha256sum -c -
+          chmod -R a+rX "$assets" "$small"
+      - name: Reproduce exact previously rejected public meeting, report numeric confidence
+        run: |
+          set -euo pipefail
+          python3 -B experiments/native-ct2-asr/test-meeting-coverage.py
+          native="$(docker image inspect replaycue-native-pipeline:local --format '{{.Id}}')"
+          python3 -B experiments/native-ct2-asr/meeting-coverage.py --meeting TS3003a --diagnostic --image "$native" \
+            --assets "$RUNNER_TEMP/meeting-coverage" --model "$RUNNER_TEMP/multilingual-small" \
+            --vad "$RUNNER_TEMP/meeting-assets/vad.onnx"
