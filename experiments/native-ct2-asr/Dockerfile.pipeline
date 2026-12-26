@@ -1,0 +1,28 @@
+ARG DONOR=replaycue-ct2-experiment
+FROM ${DONOR} AS donor
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48 AS runtime
+RUN apk add --no-cache libgcc=16.2.0-r5 libstdc++=16.2.0-r5 utf8proc=2.12.0-r1
+FROM runtime AS build
+RUN apk add --no-cache build-base=1-r11 utf8proc-dev=2.12.0-r1 nlohmann-json-dev=3.12.0-r6
+COPY --from=donor /opt/venv/lib/python3.14/site-packages/ctranslate2.libs /opt/ct2/lib
+COPY --from=donor /opt/venv/lib/python3.14/site-packages/onnxruntime/capi/libonnxruntime.so.1.32.0 /opt/ct2/lib/
+COPY --from=donor /opt/venv/lib/python3.14/site-packages/onnxruntime/capi/libonnxruntime_providers_shared.so /opt/ct2/lib/
+COPY CTranslate2-b2dc7a95117021d02025914bc5d98c4692e385e5/include /include
+COPY onnxruntime*.h /include/
+COPY engine.hpp native.cpp hindi-terminal.hpp hindi-terminal-test.cpp /src/
+RUN g++ -std=c++17 -O2 /src/hindi-terminal-test.cpp -o /tmp/hindi-terminal-test && /tmp/hindi-terminal-test && rm /tmp/hindi-terminal-test
+RUN g++ -std=c++17 -O3 -I/include /src/native.cpp -L/opt/ct2/lib -l:libctranslate2-4090c781.so.4.9.4 -l:libonnxruntime.so.1.32.0 -lutf8proc -Wl,-rpath,/opt/ct2/lib -Wl,-rpath-link,/opt/ct2/lib -o /native-asr
+FROM runtime AS candidate
+COPY --from=build /opt/ct2/lib /opt/ct2/lib
+COPY --from=donor /opt/venv/lib/python3.14/site-packages/ctranslate2-4.9.4.dist-info /opt/ct2/ctranslate2-4.9.4.dist-info
+COPY --from=donor /opt/venv/lib/python3.14/site-packages/onnxruntime-1.32.0.dist-info /opt/ct2/onnxruntime-1.32.0.dist-info
+COPY --from=donor /usr/local/bin/replaycue-audio-decode /usr/local/bin/replaycue-audio-decode
+COPY --from=build /native-asr /usr/local/bin/native-asr
+COPY --from=build /var/lib/db/sbom/nlohmann-json-dev-3.12.0-r6.spdx.json /opt/ct2/provenance/
+COPY pipeline-runtime.lock pipeline-libs.sha256 /opt/ct2/
+RUN set -e; cd /opt/ct2/lib; sha256sum -c ../pipeline-libs.sha256; \
+    awk -F: '/^P:/{p=$2}/^V:/{print p"="$2}' /lib/apk/db/installed | sort > /tmp/runtime-closure; \
+    cmp /tmp/runtime-closure /opt/ct2/pipeline-runtime.lock; rm /tmp/runtime-closure; \
+    ln -s libonnxruntime.so.1.32.0 /opt/ct2/lib/libonnxruntime.so.1; \
+    if command -v python || command -v python3 || apk info -e sqlite-libs; then exit 1; fi
+USER 65532:65532

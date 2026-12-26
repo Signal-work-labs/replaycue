@@ -370,9 +370,9 @@ def _reanalyze(call_id: UUID, principal: Principal, update: SpeakerUpdate | None
         renamed = [update.names.get(s, s) for s in transcript.speakers]
         if len(set(renamed)) != len(renamed):
             raise HTTPException(status_code=422, detail="Two speakers would end up with the same name")
-        transcript = Transcript(
-            transcript.call_id,
-            [replace(s, speaker=update.names.get(s.speaker, s.speaker)) for s in transcript.segments],
+        transcript = replace(
+            transcript,
+            segments=[replace(s, speaker=update.names.get(s.speaker, s.speaker)) for s in transcript.segments],
         )
         rep = update.names.get(rep, rep) if update.rep is None else update.rep
         if rep is not None and rep not in renamed:
