@@ -53,7 +53,7 @@ def native(args, fixture, language, kind="multilingual-small"):
     with wave.open(str(args.assets/fixture)) as w:
         duration=w.getnframes()/w.getframerate()
     assert abs(out["duration_seconds"]-duration)<.01
-    assert all(math.isfinite(w["start"]) and math.isfinite(w["end"]) and 
+    assert all(math.isfinite(w["start"]) and math.isfinite(w["end"]) and
                0<=w["start"]<=w["end"]<=duration for w in out["words"])
     assert all(a["end"]<=b["start"]+.002 for a,b in zip(out["words"],out["words"][1:]))
     return out

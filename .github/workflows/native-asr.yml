@@ -17,6 +17,7 @@ on:
       - "scripts/test-native-long.sh"
       - "scripts/qualify-native-release.sh"
       - "scripts/native_release*.py"
+      - "scripts/scan_native_candidate.py"
       - "docker-compose.native-candidate.yml"
       - "docker-compose.yml"
       - "docker-compose.prod.yml"
