@@ -96,6 +96,14 @@ def fixture(assets,meeting,src_sha,clip_sha):
     return clip
 
 
+def confidence_lines(stderr):
+    # Accept only the exact numeric schema, not arbitrary process output.
+    number=r"[-+]?(?:[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|nan|inf)"
+    block=rf"RC_BLOCK start={number} end={number} core={number}"
+    conf=rf"RC_CONFIDENCE recovery=[01] attempt=[0-2] beam=[0-9]+ chunk=[0-9]+ start={number} end={number} core_start={number} core_end={number} tokens=[0-9]+ no_speech={number} score={number} vad_peak={number} high=[0-9]+ frames=[0-9]+"
+    return [line for line in stderr.splitlines() if re.fullmatch(block,line) or re.fullmatch(conf,line)]
+
+
 def infer(args,clip):
     p=subprocess.run(['docker','run','--rm','--network','none','--read-only','--cap-drop','ALL',
         '--security-opt','no-new-privileges','--memory','2g','--cpus','2','--pids-limit','128',
@@ -107,8 +115,7 @@ def infer(args,clip):
         '/usr/local/bin/native-asr','--source-full',f'/speech/{clip.name}','/model','/vad.onnx','multilingual-small','en','/spool'],
         text=True,capture_output=True,timeout=900)
     if args.diagnostic:
-        for line in p.stderr.splitlines():
-            if re.fullmatch(r"RC_(?:CONFIDENCE|BLOCK) [a-zA-Z0-9= .+\-]+",line):print(line,flush=True)
+        for line in confidence_lines(p.stderr):print(line,flush=True)
     if p.returncode:
         failures=[line for line in p.stderr.splitlines() if re.fullmatch(r"native ASR failed: [A-Za-z][A-Za-z0-9 _:.()/-]{0,60}",line)]
         raise RuntimeError(failures[-1] if failures else "native ASR failed: unclassified runtime failure")

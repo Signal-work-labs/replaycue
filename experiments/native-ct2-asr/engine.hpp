@@ -550,13 +550,13 @@ class Engine {
     int prev = 0;
     for (size_t chunk_index=0; chunk_index<plan.size(); ++chunk_index) {
       auto c=plan[chunk_index];
-      for (int attempt=0; attempt<2; ++attempt) {
+      for (int attempt=0; attempt<3; ++attempt) {
       Samples clip(audio.begin() + c.start, audio.begin() + c.end);
       auto feats = features(clip);
       ctranslate2::StorageView mel({1, 80, 3000}, feats);
       auto enc = model.encode(mel, false).get();
       ctranslate2::models::WhisperOptions opts;
-      opts.beam_size = 5;
+      opts.beam_size = attempt==2 ? 10 : 5;
       opts.return_no_speech_prob = true;
       opts.return_scores = true;  // length-normalised: the average token log-probability
       std::vector<size_t> prompt{tokenizer.sot};
@@ -584,7 +584,8 @@ class Engine {
         terminal = take_hindi_terminal_timestamp(tokens, double(clip.size()) / rate);
       // Whisper's own rule: no-speech only when that probability is high AND the
       // transcript is unconfident. Confident Hindi conversation can score .6-.7.
-      // Retry at most once, only an isolated ambiguous short burst. Every
+      // In recovery only: retry an isolated ambiguous short burst in bounded
+      // unused context, then try one deterministic wider beam. Every
       // regenerated word must still pass the original confidence/alignment
       // checks below; no audio is silently discarded on a failed retry.
       bool uncertain = tokens.empty() || (std::isfinite(generated.no_speech_prob) &&
@@ -597,8 +598,8 @@ class Engine {
         }
         // Numeric diagnostic only; never print generated tokens, text, filenames,
         // prompts, model paths or user data. Off by default in app/worker.
-        std::fprintf(stderr,"RC_CONFIDENCE recovery=%d attempt=%d chunk=%zu start=%.3f end=%.3f core_start=%.3f core_end=%.3f tokens=%zu no_speech=%.6f score=%.6f vad_peak=%.6f high=%d frames=%d\n",
-                     int(recovery),attempt,chunk_index,double(c.start)/rate,double(c.end)/rate,
+        std::fprintf(stderr,"RC_CONFIDENCE recovery=%d attempt=%d beam=%zu chunk=%zu start=%.3f end=%.3f core_start=%.3f core_end=%.3f tokens=%zu no_speech=%.6f score=%.6f vad_peak=%.6f high=%d frames=%d\n",
+                     int(recovery),attempt,size_t(opts.beam_size),chunk_index,double(c.start)/rate,double(c.end)/rate,
                      double(c.core_start)/rate,double(c.core_end)/rate,tokens.size(),double(generated.no_speech_prob),
                      generated.scores.size()==1?double(generated.scores[0]):0.,peak,high,total);
       }
@@ -611,6 +612,12 @@ class Engine {
       }
       require(std::isfinite(generated.no_speech_prob) && generated.scores.size() == 1 &&
                   std::isfinite(generated.scores[0]), "invalid generation confidence");
+      if (uncertain && recovery && attempt<2) {
+        // No threshold change: a wider beam must yield valid confidence and
+        // alignment or the recording is still rejected. No repeat on success.
+        attempt=1;
+        continue;
+      }
       if (uncertain) throw SpeechUncertain();
       // Match the established Whisper Unicode-unit policy for scripts that
       // do not consistently use spaces. This is not linguistic segmentation.
