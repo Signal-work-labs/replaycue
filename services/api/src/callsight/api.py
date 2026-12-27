@@ -142,14 +142,33 @@ if _assets_dir.is_dir():
     app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
 
 
-# Serve exactly the checked-in, fictional landing-page illustration. Do not mount
+# Serve only the checked-in, fictional landing-page previews. Do not mount
 # a general-purpose image directory or expose uploaded call recordings.
-@app.get("/images/replaycue-call.png", include_in_schema=False)
-def landing_preview_image() -> FileResponse:
-    path = _static_dir() / "images" / "replaycue-call.png"
+def _landing_preview(filename: str, media_type: str) -> FileResponse:
+    path = _static_dir() / "images" / filename
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Landing preview not found")
-    return FileResponse(path, media_type="image/png")
+    return FileResponse(path, media_type=media_type)
+
+
+@app.get("/images/replaycue-call.png", include_in_schema=False)
+def landing_preview_image() -> FileResponse:
+    return _landing_preview("replaycue-call.png", "image/png")
+
+
+@app.get("/images/replaycue-demo-library.jpg", include_in_schema=False)
+def landing_demo_library() -> FileResponse:
+    return _landing_preview("replaycue-demo-library.jpg", "image/jpeg")
+
+
+@app.get("/images/replaycue-demo-review.jpg", include_in_schema=False)
+def landing_demo_review() -> FileResponse:
+    return _landing_preview("replaycue-demo-review.jpg", "image/jpeg")
+
+
+@app.get("/images/replaycue-demo-inbox.jpg", include_in_schema=False)
+def landing_demo_inbox() -> FileResponse:
+    return _landing_preview("replaycue-demo-inbox.jpg", "image/jpeg")
 
 
 @app.get("/robots.txt", include_in_schema=False)

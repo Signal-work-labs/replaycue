@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode, type MouseEvent } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { PublicShell } from "./PublicShell";
 import { formatActor } from "../utils/format";
 import replayCueMark from "../assets/replaycue-mark.svg?no-inline";
 
@@ -24,11 +25,6 @@ export function Layout({ children }: { children: ReactNode }) {
   const current = NAV_ITEMS.find(({ to }) => to !== "/" && (pathname === to || pathname.startsWith(to + "/")))
     ?? NAV_ITEMS[1];
   const actor = me ? formatActor(me.actor) : "";
-  const scrollToSection = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
-    event.preventDefault();
-    document.getElementById(id)?.scrollIntoView({ block: "start" });
-  };
-
   const handleSignOut = async () => {
     if (await signOut()) navigate("/signin");
   };
@@ -42,24 +38,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
   if (!me) {
     return (
-      <>
-        <header className="site-header">
-          <div className="public-header-inner">
-            {brand}
-            {pathname === "/" ? (
-              <>
-                <nav className="public-nav" aria-label="Product">
-                  <a href="#workflow" onClick={(e) => scrollToSection(e, "workflow")}>Workflow</a>
-                  <a href="#evidence" onClick={(e) => scrollToSection(e, "evidence")}>Evidence review</a>
-                  <a href="#governance" onClick={(e) => scrollToSection(e, "governance")}>Governance</a>
-                </nav>
-                <Link className="btn primary" to="/signin">Open workspace</Link>
-              </>
-            ) : <Link className="public-back" to="/">Back to home</Link>}
-          </div>
-        </header>
-        <main className="public-main">{children}</main>
-      </>
+      <PublicShell brand={brand} version={version}>{children}</PublicShell>
     );
   }
 
