@@ -25,33 +25,36 @@ export function EmailLinkPage() {
   }
 
   return (
-    <div className="signin-wrap">
-      <section className="panel signin-card">
-        <h1 style={{ textAlign: "center", fontSize: 21, marginBottom: 10 }}>
+    <><div className="signin-wrap">
+      <section className="panel signin-card invitation-card" aria-labelledby="invitation-title">
+        <header className="signin-header"><h1 id="invitation-title">
           {accepted ? "Invitation accepted" : "Accept your ReplayCue invitation"}
         </h1>
-        <p className="help" style={{ textAlign: "center" }}>
+        <p>
           {accepted
             ? "Your workspace is ready. Sign in with Google using the email address this invitation was sent to."
             : "Accept this invitation, then sign in with Google using the invited email address."}
-        </p>
+        </p></header>
+        {!accepted && <ol className="invitation-steps"><li><strong>1.</strong> Accept the invitation link</li><li><strong>2.</strong> Sign in using the invited email</li></ol>}
         {error && <p className="error" role="alert">{error}</p>}
         {!token && <p className="error" role="alert">This invitation link is missing its token. Ask an administrator to resend it.</p>}
+        <div className="invitation-actions">
         {accepted ? (
-          <a className="btn primary" href={apiUrl("/auth/login")} style={{ display: "block", textAlign: "center", marginTop: 12 }}>
+          <a className="btn primary" href={apiUrl("/auth/login")}>
             Continue with Google
           </a>
         ) : (
-          <button className="btn primary" style={{ width: "100%", marginTop: 12 }} type="button"
+          <button className="btn primary" type="button"
             onClick={() => void acceptInvite()} disabled={!token || busy}>
             {busy ? "Checking invitation…" : "Accept invitation"}
           </button>
         )}
-        <button className="btn" style={{ width: "100%", marginTop: 8 }} type="button"
+        <button className="btn" type="button"
           onClick={() => navigate("/signin", { replace: true })}>
           Back to sign in
         </button>
+        </div>
       </section>
-    </div>
+    </div><footer className="auth-footer">ReplayCue · Workspace invitations</footer></>
   );
 }

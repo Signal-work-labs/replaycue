@@ -41,12 +41,12 @@ export function SignInPage() {
   const provider = ssoConfig?.google ? "Google" : "your single sign-on provider";
 
   return (
-    <div className="signin-wrap">
+    <><div className="signin-wrap">
       <section className="panel signin-card" aria-labelledby="signin-title">
         <header className="signin-header">
           <img className="signin-emblem" src={replayCueMark} alt="" width="44" height="44" />
           <h1 id="signin-title">Sign in to ReplayCue</h1>
-          <p>Choose the account that has access.</p>
+          <p>Use your invited account to review calls, deals and coaching actions.</p>
         </header>
         {reason && <p className="error signin-message" role="alert">{reason}</p>}
         {ssoConfig?.sso ? (
@@ -70,6 +70,6 @@ export function SignInPage() {
           <p className="signin-message" role="status">Loading sign-in options…</p>
         )}
       </section>
-    </div>
+    </div><footer className="auth-footer">ReplayCue · Workspace authentication</footer></>
   );
 }
