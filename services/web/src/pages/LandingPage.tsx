@@ -3,30 +3,41 @@ import type { MouseEvent } from "react";
 import "../styles/landing.css";
 
 function scrollToSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
+  // HashRouter owns the URL fragment, so scroll without changing the route.
   event.preventDefault();
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const section = document.getElementById(id);
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
 }
 
-const features = [
+// These are captures of the real workspace rendered locally with a fictional
+// pasted transcript and mocked API responses. No recordings, real accounts,
+// live workspace data, or automatic speaker identification were used.
+const chapters = [
   {
-    number: "01",
-    title: "Find the moments that matter",
-    copy: "Surface pricing and timing objections, competitor mentions, commitments, and calls that end without a next step.",
+    title: "Find the call that needs you.",
+    copy: "Bring recordings and transcripts into one searchable call library. See which reviews need attention.",
+    image: "/images/replaycue-demo-library.jpg",
+    height: 530,
+    alt: "Call library with three fictional calls, their processing status and flagged findings",
+    caption: "Call library",
   },
   {
-    number: "02",
-    title: "See the evidence behind every insight",
-    copy: "Jump from a finding to the speaker, timestamp, and transcript line it came from. Review the call in context.",
+    title: "Go back to the exact words.",
+    copy: "Move from an objection or commitment to its timestamp and transcript evidence. Keep the context in view.",
+    image: "/images/replaycue-demo-review.jpg",
+    height: 775,
+    alt: "Fictional call review connecting a pricing objection at 07:42 to the corresponding transcript text",
+    caption: "Transcript and evidence",
   },
   {
-    number: "03",
-    title: "Coach with a consistent scorecard",
-    copy: "Review calls, assign follow-ups, leave comments, and spot coaching patterns across your team.",
-  },
-  {
-    number: "04",
-    title: "Keep control of your data",
-    copy: "Run ReplayCue on your own infrastructure, choose your analysis models, and keep recordings where you need them.",
+    title: "Turn a moment into a next step.",
+    copy: "Assign a review, set a follow-up date, and connect a practice task to the conversation.",
+    image: "/images/replaycue-demo-inbox.jpg",
+    height: 720,
+    alt: "Review inbox with a fictional renewal assigned for follow-up and a coaching task linked to a transcript",
+    caption: "Review inbox and coaching actions",
   },
 ];
 
@@ -37,83 +48,93 @@ export function LandingPage() {
         <a href="#features" onClick={(event) => scrollToSection(event, "features")}>Features</a>
         <a href="#self-hosted" onClick={(event) => scrollToSection(event, "self-hosted")}>Self-hosted</a>
         <a href="https://github.com/Signal-work-labs/replaycue">GitHub</a>
-        <Link className="landing-nav-signin" to="/signin">Sign in <span aria-hidden="true">↗</span></Link>
+        <Link className="landing-nav-signin" to="/signin">Sign in</Link>
       </nav>
 
       <section className="landing-hero" aria-labelledby="landing-title">
         <div className="landing-hero-copy">
-          <p className="landing-eyebrow"><span /> Open-source call intelligence</p>
-          <h1 id="landing-title">Sales call insights, <em>on your terms.</em></h1>
+          <h1 id="landing-title">Every call.<br /> <em>More context.</em></h1>
           <p className="landing-lede">
-            Review calls, find coaching opportunities, and trace every insight back to the transcript.
-            Run ReplayCue on infrastructure you control.
+            Open-source sales call intelligence. Find objections, review transcript evidence, and coach
+            your team on infrastructure you control.
           </p>
           <div className="landing-actions">
-            <Link className="landing-primary" to="/signin">Sign in to your workspace <span aria-hidden="true">→</span></Link>
-            <a className="landing-secondary" href="https://github.com/Signal-work-labs/replaycue">Explore the open-source project</a>
+            <Link className="landing-primary" to="/signin">Sign in to your workspace</Link>
+            <a className="landing-secondary" href="https://github.com/Signal-work-labs/replaycue">GitHub project</a>
           </div>
-          <p className="landing-access-note">ReplayCue is currently available to invited workspaces.</p>
+          <p className="landing-access-note">For invited workspaces.</p>
         </div>
 
-        <figure className="landing-preview">
-          <img
-            src="/images/replaycue-call.png"
-            alt="ReplayCue call review showing an objection beside its highlighted transcript evidence"
-            width="1440"
-            height="960"
-          />
-          <figcaption><span className="landing-live-dot" /> Findings stay connected to the words behind them</figcaption>
+        <figure className="landing-signal">
+          <div className="landing-signal-header">
+            <div><strong>Crestview renewal</strong><span>Fictional transcript excerpt</span></div>
+            <span className="landing-time">08:40</span>
+          </div>
+          <svg className="landing-timeline" viewBox="0 0 440 60" role="img" aria-label="Sample timeline showing a pricing concern at seven minutes and forty-two seconds">
+            <path d="M8 28H432" stroke="currentColor" strokeOpacity=".19" strokeWidth="2" strokeLinecap="round"/>
+            <path d="M8 28H384" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="landing-timeline-played"/>
+            <path d="M8 21v14 M53 23v10 M96 23v10 M138 23v10 M181 23v10 M223 23v10 M266 23v10 M308 23v10 M351 23v10 M432 21v14" stroke="currentColor" strokeOpacity=".52"/>
+            <path d="M384 6v45" stroke="currentColor" strokeWidth="2"/>
+            <circle cx="384" cy="28" r="7" fill="var(--landing-paper)" stroke="currentColor" strokeWidth="2"/>
+            <circle cx="404" cy="28" r="3" fill="currentColor"/>
+            <text x="8" y="52">00:00</text>
+            <text x="374" y="9" textAnchor="end" className="landing-timeline-marker">07:42</text>
+            <text x="432" y="52" textAnchor="end">08:40</text>
+          </svg>
+          <div className="landing-excerpt">
+            <p><time>07:28</time><span>How does the proposed annual plan fit your budget?</span></p>
+            <p className="landing-highlight"><time>07:42</time><span><strong>Pricing concern</strong>We need to see the monthly option before committing to an annual plan.</span></p>
+            <p><time>08:05</time><span>I’ll send both pricing options tomorrow.</span></p>
+          </div>
+          <figcaption>One finding, linked to the conversation that created it.</figcaption>
         </figure>
+
+        <a className="landing-scroll-cue" href="#features" onClick={(event) => scrollToSection(event, "features")}>
+          <span>Follow a sample review</span>
+          <svg width="16" height="22" viewBox="0 0 16 22" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <path d="M8 1v18M2 13l6 6 6-6" />
+          </svg>
+        </a>
       </section>
 
-      <section className="landing-proof" id="features" aria-label="ReplayCue capabilities">
-        <div><strong>Evidence-linked</strong><span>Review the transcript behind each finding</span></div>
-        <div><strong>Team-ready</strong><span>Reviews, scorecards, and coaching follow-ups</span></div>
-        <div><strong>Self-hosted</strong><span>Choose where your call data lives</span></div>
+      <section className="landing-story" id="features" tabIndex={-1} aria-labelledby="features-title">
+        <header className="landing-story-heading">
+          <h2 id="features-title">From conversation<br /> to follow-through.</h2>
+          <p>Explore a fictional call from the library to its next action.</p>
+        </header>
+        {chapters.map((chapter, index) => (
+          <article className="landing-chapter" key={chapter.caption}>
+            <div className="landing-chapter-copy">
+              <span className="landing-chapter-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+              <h3>{chapter.title}</h3>
+              <p>{chapter.copy}</p>
+            </div>
+            <figure className="landing-demo">
+              <a className="landing-demo-image" href={chapter.image} aria-label={`Open full-size fictional ${chapter.caption.toLowerCase()} screenshot`}>
+                <img src={chapter.image} alt={chapter.alt} width="1224" height={chapter.height} loading="lazy" decoding="async" />
+              </a>
+              <figcaption><span>{chapter.caption}</span><span>Fictional workspace · full-size preview</span></figcaption>
+            </figure>
+          </article>
+        ))}
       </section>
 
-      <section className="landing-features" aria-labelledby="features-title">
-        <div className="landing-section-heading">
-          <p className="landing-eyebrow">From conversation to coaching</p>
-          <h2 id="features-title">Make every call easier to review.</h2>
-          <p>Give your team a clear path from what happened on a call to what to do next.</p>
-        </div>
-        <div className="landing-feature-grid">
-          {features.map((feature) => (
-            <article className="landing-feature" key={feature.number}>
-              <span className="landing-feature-number">{feature.number}</span>
-              <h3>{feature.title}</h3>
-              <p>{feature.copy}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="landing-selfhosted" id="self-hosted" aria-labelledby="selfhosted-title">
+      <section className="landing-selfhosted" id="self-hosted" tabIndex={-1} aria-labelledby="selfhosted-title">
         <div>
-          <p className="landing-eyebrow">Built for control</p>
-          <h2 id="selfhosted-title">Your calls. Your infrastructure.</h2>
-          <p>
-            ReplayCue is open-source software for teams that want useful call analysis without
-            handing their recordings to another hosted platform. Run it yourself and configure
-            the analysis models that suit your needs.
-          </p>
-          <a href="https://github.com/Signal-work-labs/replaycue/blob/main/docs/deployment.md">Read the deployment guide <span aria-hidden="true">→</span></a>
+          <h2 id="selfhosted-title">Your calls.<br />Your infrastructure.</h2>
+          <p>Self-host ReplayCue and choose your analysis models. Keep control of where your recordings and transcripts live.</p>
+          <a href="https://github.com/Signal-work-labs/replaycue/blob/main/docs/deployment.md">Read the deployment guide</a>
         </div>
         <div className="landing-code-card" aria-label="ReplayCue deployment">
-          <div className="landing-code-top"><span /><span /><span /> <small>YOUR INFRASTRUCTURE</small></div>
-          <div className="landing-code-body">
-            <span className="landing-code-muted"># Start your workspace</span>
-            <code>docker compose up --build -d</code>
-            <span className="landing-code-muted"># Load the demo calls</span>
-            <code>docker compose exec api python -m callsight.admin demo</code>
-            <span className="landing-code-success">✓ &nbsp;Ready for your first review</span>
-          </div>
+          <p>Start locally</p>
+          <code>docker compose up --build -d</code>
+          <p>Load the demo calls</p>
+          <code>docker compose exec api python -m callsight.admin demo</code>
         </div>
       </section>
 
       <footer className="landing-footer">
-        <span>ReplayCue <span aria-hidden="true">·</span> Open-source sales call intelligence</span>
+        <span>ReplayCue · Open-source sales call intelligence</span>
         <div><a href="https://signalworklabs.dev/products/replaycue/">Product overview</a><a href="https://github.com/Signal-work-labs/replaycue">GitHub</a><Link to="/signin">Workspace sign in</Link></div>
       </footer>
     </div>
