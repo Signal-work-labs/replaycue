@@ -97,6 +97,22 @@ def test_public_landing_preview_image_is_explicitly_allowlisted():
     assert client.get("/images/../v1/calls").status_code == 401
 
 
+@pytest.mark.parametrize("name", ["library", "review", "inbox"])
+def test_public_landing_demo_images_are_packaged_and_allowlisted(name):
+    from pathlib import Path
+
+    from callsight import api
+
+    filename = f"replaycue-demo-{name}.jpg"
+    response = client.get(f"/images/{filename}")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/jpeg")
+    assert response.content.startswith(b"\xff\xd8\xff")
+    assert response.content == (Path(api.__file__).parent / "static" / "images" / filename).read_bytes()
+    assert client.get("/images/replaycue-demo-unknown.jpg").status_code == 404
+    assert client.get("/images/../v1/calls").status_code == 401
+
+
 def test_cors_origins_setting():
     from callsight.config import Settings
 
