@@ -1,6 +1,4 @@
-import { Link } from "react-router-dom";
 import type { MouseEvent } from "react";
-import "../styles/landing.css";
 
 function scrollToSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
   // HashRouter owns the URL fragment, so scroll without changing the route.
@@ -48,7 +46,7 @@ export function LandingPage() {
         <a href="#features" onClick={(event) => scrollToSection(event, "features")}>Features</a>
         <a href="#self-hosted" onClick={(event) => scrollToSection(event, "self-hosted")}>Self-hosted</a>
         <a href="https://github.com/Signal-work-labs/replaycue">GitHub</a>
-        <Link className="landing-nav-signin" to="/signin">Sign in</Link>
+        <a className="landing-nav-signin" href="#/signin">Sign in</a>
       </nav>
 
       <section className="landing-hero" aria-labelledby="landing-title">
@@ -59,7 +57,7 @@ export function LandingPage() {
             your team on infrastructure you control.
           </p>
           <div className="landing-actions">
-            <Link className="landing-primary" to="/signin">Sign in to your workspace</Link>
+            <a className="landing-primary" href="#/signin">Sign in to your workspace</a>
             <a className="landing-secondary" href="https://github.com/Signal-work-labs/replaycue">GitHub project</a>
           </div>
           <p className="landing-access-note">For invited workspaces.</p>
@@ -135,7 +133,7 @@ export function LandingPage() {
 
       <footer className="landing-footer">
         <span>ReplayCue · Open-source sales call intelligence</span>
-        <div><a href="https://signalworklabs.dev/products/replaycue/">Product overview</a><a href="https://github.com/Signal-work-labs/replaycue">GitHub</a><Link to="/signin">Workspace sign in</Link></div>
+        <div><a href="https://signalworklabs.dev/products/replaycue/">Product overview</a><a href="https://github.com/Signal-work-labs/replaycue">GitHub</a><a href="#/signin">Workspace sign in</a></div>
       </footer>
     </div>
   );

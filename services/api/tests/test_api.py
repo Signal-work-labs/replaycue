@@ -80,12 +80,55 @@ def test_ui_serves_built_react_assets():
 
     res = client.get("/")
     assert res.status_code == 200
-    assert '<div id="root"></div>' in res.text
+    assert '<div id="root">' in res.text
     assets = re.findall(r'/(assets/[^"\']+)', res.text)
     assert assets, "built index.html should reference JS/CSS assets"
     for asset in assets:
         asset_res = client.get(f"/{asset}")
         assert asset_res.status_code == 200
+
+
+def test_public_landing_is_crawlable_without_running_javascript():
+    from html.parser import HTMLParser
+
+    class LandingHTML(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.h1s = 0
+            self.hrefs = set()
+            self.images = set()
+            self.canonical = None
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "h1":
+                self.h1s += 1
+            if tag == "a" and "href" in attrs:
+                self.hrefs.add(attrs["href"])
+            if tag == "img" and "src" in attrs:
+                self.images.add(attrs["src"])
+            if tag == "link" and attrs.get("rel") == "canonical":
+                self.canonical = attrs["href"]
+
+    response = client.get("/")
+    assert response.status_code == 200
+    raw = response.text
+    html = LandingHTML()
+    html.feed(raw)
+    assert html.h1s == 1
+    assert "Every call." in raw and "More context." in raw
+    assert "Fictional transcript excerpt" in raw
+    assert "Open-source sales call intelligence." in raw
+    assert html.canonical == "https://replaycue.signalworklabs.dev/"
+    assert {"#/signin", "#features", "#self-hosted",
+            "https://signalworklabs.dev/products/replaycue/"} <= html.hrefs
+    for chapter in ("library", "review", "inbox"):
+        path = f"/images/replaycue-demo-{chapter}.jpg"
+        assert path in html.images and path in html.hrefs
+        image = client.get(path)
+        assert image.status_code == 200
+        assert image.headers["content-type"].startswith("image/jpeg")
+    assert client.get("/v1/calls").status_code == 401
 
 
 def test_public_landing_preview_image_is_explicitly_allowlisted():
