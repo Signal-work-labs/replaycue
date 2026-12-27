@@ -17,6 +17,31 @@ describe("ReplayCue React UI", () => {
     vi.restoreAllMocks();
   });
 
+  it("shows only fictional public previews and keeps workspace pages behind sign-in", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/health") return jsonResponse({ status: "ok", version: "0.8.0" });
+      if (url === "/auth/config") return jsonResponse({ sso: true, google: true });
+      return jsonResponse({ detail: "Unauthorized" }, 401);
+    });
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Every call. More context." })).toBeVisible();
+    const previewLinks = screen.getAllByRole("link", { name: /Open full-size fictional/ });
+    expect(previewLinks).toHaveLength(3);
+    for (const link of previewLinks) {
+      const image = within(link).getByRole("img");
+      expect(image).toHaveAttribute("loading", "lazy");
+      expect(image.getAttribute("src")).toMatch(/^\/images\/replaycue-demo-.+\.jpg$/);
+      expect(link).toHaveAttribute("href", image.getAttribute("src"));
+    }
+    expect(screen.getByText("Fictional transcript excerpt")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in to your workspace" })).toHaveAttribute("href", "#/signin");
+    await userEvent.click(screen.getByRole("link", { name: "Sign in to your workspace" }));
+    expect(await screen.findByRole("heading", { name: "Sign in to ReplayCue" })).toBeVisible();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/v1/"))).toBe(false);
+  });
+
   it("offers Google sign-in for invited workspace accounts", async () => {
     window.location.hash = "#/signin";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
