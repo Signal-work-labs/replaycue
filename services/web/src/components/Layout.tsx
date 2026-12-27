@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { PublicShell } from "./PublicShell";
 import { formatActor } from "../utils/format";
 import replayCueMark from "../assets/replaycue-mark.svg?no-inline";
 
@@ -36,14 +37,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
   if (!me) {
     return (
-      <>
-        <header className="site-header">
-          {brand}
-          <span className="spacer" />
-          {version && <span className="meta">{version}</span>}
-        </header>
-        <main>{children}</main>
-      </>
+      <PublicShell brand={brand} version={version}>{children}</PublicShell>
     );
   }
 
