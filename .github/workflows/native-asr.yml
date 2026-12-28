@@ -200,6 +200,34 @@ jobs:
             --vad "$RUNNER_TEMP/ct2-assets/vad.onnx" \
             --segmentation "$RUNNER_TEMP/ct2-assets/diarization-segmentation.onnx" \
             --embedding "$RUNNER_TEMP/ct2-assets/diarization-embedding.onnx"
+      # Rehearsal transport only. Export the exact images already scanned in this job;
+      # no production settings, recordings, models, credentials or deployed state.
+      - name: Export verified ARM64 images for isolated incumbent rollback rehearsal
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 93
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/replaycue-rehearsal"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP/native-candidate.json" "$out/candidate.json"
+          app="$(docker image inspect replaycue-app-only-experiment --format '{{.Id}}')"
+          native="$(docker image inspect replaycue-native-pipeline:local --format '{{.Id}}')"
+          python3 - "$out/candidate.json" "$app" "$native" "$(git rev-parse HEAD)" <<'PYCODE'
+          import json,sys
+          from pathlib import Path
+          c=json.loads(Path(sys.argv[1]).read_text())
+          assert (c["api"],c["worker"],c["native-asr"],c["revision"])==(sys.argv[2],sys.argv[2],sys.argv[3],sys.argv[4])
+          PYCODE
+          (cd "$RUNNER_TEMP/fixed-english-profile"; sha256sum model/{config.json,model.bin,tokenizer.json,vocabulary.txt} vad.onnx phone.ogg jfk.flac) > "$out/profile-assets.sha256"
+          docker save "$app" "$native" | gzip -1 > "$out/images.tar.gz"
+          (cd "$out"; sha256sum candidate.json profile-assets.sha256 images.tar.gz > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 93
+        with:
+          name: replaycue-arm64-rehearsal
+          path: ${{ runner.temp }}/replaycue-rehearsal/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
   native-diarization-research:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
