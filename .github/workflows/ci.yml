@@ -1,9 +1,11 @@
 name: CI
 
-# Pull requests only: a push to main re-ran what the PR had just tested (Run workflow re-runs by hand).
+# Re-scan the default branch weekly even without source changes.
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "37 3 * * 1"
 
 permissions:
   contents: read
@@ -21,7 +23,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - id: diff
@@ -40,16 +42,16 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12" # matches services/api/Dockerfile
           cache: pip
           cache-dependency-path: services/api/pyproject.toml
 
       - name: Test release safeguards
-        run: python -m unittest discover -s scripts -p test_release_preflight.py
+        run: python -m unittest discover -s scripts -p "test_release_*.py"
 
       - name: Install
         working-directory: services/api
@@ -77,8 +79,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -86,6 +88,9 @@ jobs:
       - name: Install
         working-directory: services/web
         run: npm ci
+      - name: Audit locked frontend dependencies
+        working-directory: services/web
+        run: npm audit --audit-level=moderate
       - name: Test and build
         working-directory: services/web
         run: npm test && npm run build
@@ -93,9 +98,29 @@ jobs:
   docker-build:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Match the ARM64 production architecture and retain the required job name.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Build and probe exact API/worker image
-        run: python3 scripts/release_preflight.py preflight "$(git rev-parse HEAD)"
+        run: |
+          set -euo pipefail
+          python3 scripts/release_preflight.py preflight "$(git rev-parse HEAD)" > "$RUNNER_TEMP/candidate.json"
+          cat "$RUNNER_TEMP/candidate.json"
+      - name: Scan every exact candidate image (high and critical fail)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz \
+            --output "$dir/grype.tar.gz"
+          echo "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145  $dir/grype.tar.gz" | sha256sum --check -
+          tar -xzf "$dir/grype.tar.gz" -C "$dir" grype
+          python3 scripts/release_scan.py "$RUNNER_TEMP/candidate.json" "$(git rev-parse HEAD)" "$dir/grype"
