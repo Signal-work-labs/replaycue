@@ -122,6 +122,8 @@ def assess(receipt):
     limited = qualification.get("release_scope") == "transcription_only"
     limited_fields = {"release_scope", "scope_approval_sha256", "attribution_policy_report_sha256",
                       "partial_scope_approval_sha256", "partial_policy_report_sha256", "partial_transcription_policy_verified",
+                      "language_profile_report_sha256", "language_profile_guard_verified",
+                      "incumbent_rollback_rehearsal_sha256", "incumbent_rollback_rehearsal_verified",
                       "speaker_attribution_disabled_verified", "transcription_meeting_quality_qualified",
                       "transcription_overlap_quality_qualified"} if limited else set()
     exact_keys(qualification,({"ci_revision","model_manifest_sha256","model_kind","language","native_full_boundary_passed",
@@ -150,12 +152,16 @@ def assess(receipt):
             digest(qualification[field], field)
         require(qualification["provider"] == "native_ct2_full" and qualification["diarization_mode"] == "none",
                 "transcription-only scope must not activate diarization")
+        require((qualification["model_kind"], qualification["language"]) == ("multilingual-small", "en"),
+                "limited release only permits fixed English meeting-tested profile; Hindi, auto and mixed-language remain unqualified")
+        for field in ("language_profile_report_sha256", "incumbent_rollback_rehearsal_sha256"):
+            digest(qualification[field], field)
         # Do not pretend disabled speaker recognition passed the original full-feature
         # gates. This separately scoped contract demands actual transcript/overlap quality
         # and a verified no-attribution UI/API/worker policy, plus scope authorization.
         expected_flags = (FLAGS - {"meeting_quality_qualified", "overlap_quality_qualified", "diarization_compatible"}) | {
             "speaker_attribution_disabled_verified", "partial_transcription_policy_verified", "transcription_meeting_quality_qualified",
-            "transcription_overlap_quality_qualified"}
+            "transcription_overlap_quality_qualified", "language_profile_guard_verified", "incumbent_rollback_rehearsal_verified"}
     all_flags={k:v for data in (observed,backup,qualification) for k,v in data.items() if k in expected_flags}
     require(set(all_flags)==expected_flags and all(type(x) is bool for x in all_flags.values()), "qualification flags must be JSON booleans")
     blocked=[k for k,v in all_flags.items() if not v]

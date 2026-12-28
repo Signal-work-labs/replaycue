@@ -90,6 +90,9 @@ class CutoverTests(unittest.TestCase):
         q.update(release_scope="transcription_only", scope_approval_sha256="d"*64,
                  attribution_policy_report_sha256="e"*64, partial_scope_approval_sha256="f"*64,
                  partial_policy_report_sha256="a"*64, partial_transcription_policy_verified=True,
+                 model_kind="multilingual-small", language="en", language_profile_report_sha256="c"*64,
+                 language_profile_guard_verified=True, incumbent_rollback_rehearsal_sha256="b"*64,
+                 incumbent_rollback_rehearsal_verified=True,
                  speaker_attribution_disabled_verified=True,
                  transcription_meeting_quality_qualified=True, transcription_overlap_quality_qualified=True)
         r["observed"]["incumbent_diarization"] = "pyannote"
@@ -97,10 +100,17 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(result["decision"], "eligible_for_operator_review")
         self.assertEqual(result["release_scope"], "transcription_only")
         self.assertFalse(result["deployment_authorized"])
-        for field in ("speaker_attribution_disabled_verified", "partial_transcription_policy_verified", "transcription_meeting_quality_qualified",
+        for field in ("language_profile_guard_verified", "incumbent_rollback_rehearsal_verified", "speaker_attribution_disabled_verified", "partial_transcription_policy_verified", "transcription_meeting_quality_qualified",
                       "transcription_overlap_quality_qualified"):
             bad = copy.deepcopy(r); bad["qualification"][field] = False
             self.assertIn(field, assess(bad)["blockers"])
+        for kind, lang in (("multilingual-small", "auto"), ("multilingual-small", "hi"), ("english", "en"), ("hindi-small", "hi")):
+            bad = copy.deepcopy(r); bad["qualification"].update(model_kind=kind, language=lang)
+            with self.subTest(kind=kind, language=lang), self.assertRaises(ValueError):
+                assess(bad)
+        for field in ("language_profile_report_sha256", "incumbent_rollback_rehearsal_sha256"):
+            bad = copy.deepcopy(r); del bad["qualification"][field]
+            with self.subTest(field=field), self.assertRaises(ValueError): assess(bad)
         bad = copy.deepcopy(r); del bad["qualification"]["scope_approval_sha256"]
         with self.assertRaises(ValueError): assess(bad)
         bad = copy.deepcopy(r); bad["qualification"].update(provider="native_ct2_diarized", diarization_mode="sherpa")

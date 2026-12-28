@@ -151,6 +151,17 @@ jobs:
           python3 -B experiments/native-ct2-asr/meeting-coverage.py --diagnostic --image "$native" \
             --assets "$RUNNER_TEMP/meeting-coverage" --model "$RUNNER_TEMP/multilingual-small" \
             --vad "$RUNNER_TEMP/ct2-assets/vad.onnx"
+      - name: Exercise the fixed English meeting profile through actual upload and worker (not release qualification)
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/ct2-assets"
+          profile="$RUNNER_TEMP/fixed-english-profile"
+          mkdir -p "$profile"
+          cp -al "$RUNNER_TEMP/multilingual-small" "$profile/model"
+          for file in vad.onnx phone.ogg jfk.flac; do ln "$assets/$file" "$profile/$file"; done
+          app="$(docker image inspect replaycue-app-only-experiment --format '{{.Id}}')"
+          native="$(docker image inspect replaycue-native-pipeline:local --format '{{.Id}}')"
+          bash scripts/qualify-native-release.sh "$app" "$native" "$profile" multilingual-small en
       - name: V4 actual mono worker and cross-window continuity (not a release)
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"

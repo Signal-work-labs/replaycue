@@ -87,6 +87,7 @@ assert all(s[x]["image"]==native and s[x]["network_mode"]=="none" and s[x]["read
 assert not s["native-asr"].get("environment") and s["native-asr"]["user"]=="65532:65532"
 assert s["worker"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_diarized"
 assert s["worker"]["environment"]["CALLSIGHT_DIARIZATION"]=="sherpa"
+assert all(not s[role]["environment"]["CALLSIGHT_NATIVE_RELEASE_PROFILE"] for role in ("api","worker"))
 assert s["native-asr"]["command"][1]=="--socket-diarized"
 assert all(not v.get("external") and v["name"].startswith(project+"_") for v in c["volumes"].values())
 ' "$app" "$native" "$project"

@@ -93,6 +93,17 @@ def _process_claim(settings: Settings, asr, job, lease: JobLease) -> bool:
     stage = "download"
     log.info("processing call %s", call_id)
     try:
+        if settings.native_release_profile and not (
+            not job["recording_key"] and _extension(job["recording_url"]) == ".vtt"
+        ):
+            stage = "language_not_declared"
+            with store.connect(settings.database_url) as conn:
+                declared = job["source"] == "audio" and job["recording_key"] and store.has_declared_native_profile(
+                    conn, job["org_id"], call_id, settings.native_release_profile
+                )
+            if not declared:
+                raise ValueError("This recording has no matching English-only declaration. Upload it again with an explicit declaration, or provide a transcript.")
+            stage = "download"
         with tempfile.TemporaryDirectory() as tmp:
             if job["recording_key"]:
                 path = f"{tmp}/recording{PurePath(job['recording_key']).suffix}"

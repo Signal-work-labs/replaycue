@@ -16,6 +16,7 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [audioName, setAudioName] = useState("");
+  const [englishOnly, setEnglishOnly] = useState(false);
 
   const [textName, setTextName] = useState("");
   const [transcript, setTranscript] = useState("");
@@ -34,15 +35,21 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
       setMsg({ text: "Choose a recording first.", isError: true });
       return;
     }
+    if (!englishOnly) {
+      setMsg({ text: "Confirm the recording is English-only, or paste a transcript.", isError: true });
+      return;
+    }
     setBusy(true);
     setMsg({ text: "Uploading your recording…", isError: false });
     try {
       const form = new FormData();
       form.append("file", file);
+      form.append("recording_language", "en");
       if (audioName.trim()) form.append("call_id", audioName.trim());
       const queued = await api.uploadRecording(form);
       if (fileRef.current) fileRef.current.value = "";
       setAudioName("");
+      setEnglishOnly(false);
       setMsg({
         text: "Uploaded. Opening the import status…",
         isError: false,
@@ -145,6 +152,7 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
               </label>
               <input
                 ref={fileRef}
+                onChange={() => setEnglishOnly(false)}
                 type="file"
                 id={fileId}
                 accept=".wav,.mp3,.m4a,.ogg,.flac,.webm,.mp4"
@@ -166,13 +174,18 @@ export function AddCallPanel({ onAdded, initialMode = "upload", firstReview = fa
                   />
                 </div>
               </div>
+              <label className="help" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12 }}>
+                <input type="checkbox" style={{ width: "auto", flexShrink: 0 }} checked={englishOnly} onChange={(event) => setEnglishOnly(event.target.checked)} />
+                This recording contains English speech only.
+              </label>
               <div className="add-row" style={{ marginTop: 10 }}>
                 <button className="btn primary" type="submit" disabled={busy}>
                   Upload and analyze
                 </button>
               </div>
               <p className="help">
-                Recordings are transcribed with timestamps, without automatic speaker identification.
+                English-only recordings are transcribed with timestamps, without automatic speaker identification.
+                For Hindi, mixed-language or unknown audio, paste a transcript instead.
                 Paste a transcript with known speaker names to use speaker-specific analysis.
               </p>
             </div>

@@ -80,6 +80,7 @@ def analyze_call(request: AnalyzeRequest, http: Request) -> dict:
 def upload_call(
     file: UploadFile = File(...),
     call_id: str = Form("upload"),
+    recording_language: str = Form("", max_length=16),
     rep_name: str = Form("", max_length=40),
     customer_name: str = Form("", max_length=40),
     rep_channel: Literal["left", "right"] = Form("left"),
@@ -91,6 +92,8 @@ def upload_call(
     from .. import api as _api
 
     settings = Settings.from_env()
+    if settings.native_release_profile and recording_language != "en":
+        raise HTTPException(status_code=422, detail="Confirm the recording is English-only. For Hindi, mixed-language or unknown audio, provide a transcript instead.")
     rep_name, customer_name = rep_name.strip(), customer_name.strip()
     if settings.asr_provider != "native_ct2_full" and rep_name and rep_name == customer_name:
         raise HTTPException(status_code=422, detail="The rep and the customer need different names")
@@ -121,7 +124,10 @@ def upload_call(
             speaker_names=None if settings.asr_provider == "native_ct2_full" else names or None,
             rep_speaker=None if settings.asr_provider == "native_ct2_full" else rep_name or rep_label,
         )
-        store.audit(conn, principal.org_id, principal.actor, "call.create", str(new_id), {"source": "audio"})
+        evidence = {"source": "audio"}
+        if settings.native_release_profile:
+            evidence["native_release_profile"] = settings.native_release_profile
+        store.audit(conn, principal.org_id, principal.actor, "call.create", str(new_id), evidence)
     return {"id": new_id, "status": "queued"}
 
 

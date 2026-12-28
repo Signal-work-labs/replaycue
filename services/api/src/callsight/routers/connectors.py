@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
+from pathlib import PurePath
 from uuid import UUID, uuid4
 
 import httpx
@@ -96,6 +97,14 @@ async def connector_webhook(org_id: UUID, name: str, request: Request) -> dict:
             with store.connect(db_url) as conn:
                 store.record_connector_import_rejection(conn, org_id, name, "unsafe_recording_url")
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        # Signed raw audio imports cannot attest to a recording's language.
+        # Ready transcript imports are unaffected.
+        parts = urlsplit(inbound.recording_url)
+        extension = PurePath(parts.path).suffix.lower() or PurePath(parts.fragment).suffix.lower()
+        if settings.native_release_profile and extension != ".vtt":
+            with store.connect(db_url) as conn:
+                store.audit(conn, org_id, actor, "call.import_language_unsupported", None, {"source": name})
+            raise HTTPException(status_code=422, detail="Automatic recording import is unavailable for the English-only release. Provide a transcript or an explicitly declared recording.")
         if can_refresh:
             with store.connect(db_url) as conn:
                 recovered_id = store.refresh_zoom_import(

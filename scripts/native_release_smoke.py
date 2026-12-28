@@ -34,8 +34,15 @@ with httpx.Client(base_url=origin, timeout=30) as client:
     if previous:
         call_id = previous["call_id"]
     else:
+        if settings.native_release_profile and not legacy_rehearsal:
+            for language in ("", "hi", "auto", "en-hi"):
+                with fixture.open("rb") as recording:
+                    denied = client.post("/v1/calls/upload", files={"file": ("public.ogg", recording)},
+                                         data={"recording_language": language, "call_id": "unsupported-profile"})
+                assert denied.status_code == 422 and "English-only" in denied.json()["detail"]
+            print("Missing, Hindi, auto and mixed-language declaration rejected")
         with fixture.open("rb") as recording:
-            response = client.post("/v1/calls/upload", files={"file": ("public.ogg", recording)}, data={"call_id": name, **({"rep_name": "Fictional Rep", "customer_name": "Fictional Customer"} if not legacy_rehearsal else {})})
+            response = client.post("/v1/calls/upload", files={"file": ("public.ogg", recording)}, data={"call_id": name, **({"recording_language": "en"} if not legacy_rehearsal else {}), **({"rep_name": "Fictional Rep", "customer_name": "Fictional Customer"} if not legacy_rehearsal else {})})
         assert response.status_code == 202, response.status_code
         call_id = response.json()["id"]
     deadline = time.monotonic() + 900
@@ -91,7 +98,7 @@ with httpx.Client(base_url=origin, timeout=30) as client:
         other = Path("/tmp/native-qualification-jfk.flac")
         assert hashlib.sha256(other.read_bytes()).hexdigest() == "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715"
         with other.open("rb") as recording:
-            response = client.post("/v1/calls/upload", files={"file": ("speech.flac", recording)}, data={"call_id": name+"-second"})
+            response = client.post("/v1/calls/upload", files={"file": ("speech.flac", recording)}, data={"call_id": name+"-second", "recording_language": "en"})
         assert response.status_code == 202, response.status_code
         second_id = response.json()["id"]
         for _ in range(180):

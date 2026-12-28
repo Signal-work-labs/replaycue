@@ -30,7 +30,7 @@ compose() {
 # Fail before startup unless the rendered config matches the intended isolation.
 compose config --format json | python3 -c '
 import json, sys
-c=json.load(sys.stdin); app,native,project=sys.argv[1:]
+c=json.load(sys.stdin); app,native,project,kind,language=sys.argv[1:]
 assert c["name"]==project and c["networks"]["default"]["internal"]
 s=c["services"]
 for role in ("api","worker"):
@@ -41,6 +41,9 @@ for role in ("native-asr","socket-init"):
  assert not s[role].get("environment") and not s[role].get("ports")
 assert s["native-asr"]["user"]=="65532:65532"
 assert s["worker"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_full"
+for role in ("api","worker"):
+ assert s[role]["environment"]["CALLSIGHT_NATIVE_RELEASE_PROFILE"]==f"{kind}/{language}"
+assert s["native-asr"]["command"][-3:-1]==[kind,language]
 assert s["api"]["environment"]["CALLSIGHT_ASR_PROVIDER"]=="native_ct2_full"
 assert s["api"]["environment"]["CALLSIGHT_DIARIZATION"]==""
 assert s["worker"]["environment"]["CALLSIGHT_DATABASE_URL"]=="postgresql://callsight:callsight-dev-only@db:5432/callsight"
@@ -51,7 +54,7 @@ assert not s["proxy"].get("ports")
 assert s["worker"]["environment"]["CALLSIGHT_DIARIZATION"]==""
 assert not s["db"].get("ports") and not s["minio"].get("ports")
 assert all(not v.get("external") and v["name"].startswith(project+"_") for v in c["volumes"].values())
-' "$app" "$native" "$project"
+' "$app" "$native" "$project" "$kind" "$language"
 rollback_compose() {
   env -i HOME="$HOME" PATH="$PATH" REPLAYCUE_LEGACY_IMAGE="$previous" \
     REPLAYCUE_ASSETS="$assets" docker compose --env-file /dev/null --project-name "$project" \

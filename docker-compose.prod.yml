@@ -5,6 +5,7 @@ x-callsight-env: &prod-env
   CALLSIGHT_DATABASE_URL: postgresql://${POSTGRES_USER:-callsight}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-callsight}
   CALLSIGHT_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
   CALLSIGHT_SECRET_KEY: ${CALLSIGHT_SECRET_KEY:?set CALLSIGHT_SECRET_KEY (openssl rand -hex 32)}
+  CALLSIGHT_NATIVE_RELEASE_PROFILE: ${REPLAYCUE_MODEL_KIND:?explicit model kind required}/${REPLAYCUE_LANGUAGE:?explicit language required}
   CALLSIGHT_PUBLIC_URL: ${CALLSIGHT_PUBLIC_URL:?set CALLSIGHT_PUBLIC_URL, e.g. https://calls.example.com}
 
 services:

@@ -8,6 +8,19 @@ from typing import Mapping
 
 
 GOOGLE_ISSUER = "https://accounts.google.com"
+# The diagnostic English model remains available for isolated regression jobs.
+# The cutover planner separately permits only the meeting-tested fixed model.
+NATIVE_ENGLISH_PROFILES = {"english/en", "multilingual-small/en"}
+
+
+def native_release_profile(env: Mapping[str, str]) -> str:
+    value = env.get("CALLSIGHT_NATIVE_RELEASE_PROFILE", "")
+    if value and (value not in NATIVE_ENGLISH_PROFILES
+                  or env.get("CALLSIGHT_ASR_PROVIDER", "") != "native_ct2_full"
+                  or env.get("CALLSIGHT_DIARIZATION", "")):
+        raise ValueError("Unsupported native release profile; fixed English transcription only")
+    return value
+
 
 
 def _csv(value: str | None) -> tuple[str, ...]:
@@ -50,6 +63,7 @@ class Settings:
     retention_days: int = 0  # delete calls (and recordings) older than this; 0 = keep forever
     analyzers: tuple[str, ...] = ()  # empty = pipeline.DEFAULT_ANALYZERS (or DEFAULT_LLM_ANALYZERS with an LLM)
     asr_provider: str = "whisper"  # isolated direct_ct2/native_ct2_long require explicit opt-in
+    native_release_profile: str = ""  # explicit, fixed English, production overlay only
     direct_ct2_socket: str = ""
     whisper_model: str = "small"  # faster-whisper size: tiny, base, small, medium, large-v3
     embed_model: str = ""  # Ollama embedding model for semantic search, e.g. mxbai-embed-large; empty = off
@@ -103,6 +117,7 @@ class Settings:
             retention_days=int(env.get("CALLSIGHT_RETENTION_DAYS") or 0),
             analyzers=_csv(env.get("CALLSIGHT_ANALYZERS")),
             asr_provider=env.get("CALLSIGHT_ASR_PROVIDER", "whisper").strip().lower() or "whisper",
+            native_release_profile=native_release_profile(env),
             direct_ct2_socket=env.get("CALLSIGHT_DIRECT_CT2_SOCKET", "").strip(),
             whisper_model=env.get("CALLSIGHT_WHISPER_MODEL", cls.whisper_model),
             embed_model=env.get("CALLSIGHT_EMBED_MODEL", "").strip(),

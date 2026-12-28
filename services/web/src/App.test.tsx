@@ -622,6 +622,7 @@ describe("ReplayCue React UI", () => {
       if (url === "/v1/calls/upload" && init?.method === "POST") {
         attempts += 1;
         expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+        expect((init.body as FormData).get("recording_language")).toBe("en");
         return attempts === 1 ? jsonResponse({ detail: "Could not upload recording" }, 503)
           : jsonResponse({ id: "q1", status: "queued" }, 202);
       }
@@ -633,6 +634,10 @@ describe("ReplayCue React UI", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Upload a recording" }));
     const picker = screen.getByLabelText(/Recording \(wav/);
     await userEvent.upload(picker, new File(["WAV fixture"], "sample.wav", { type: "audio/wav" }));
+    await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));
+    expect(attempts).toBe(0);
+    expect(await screen.findByText(/Confirm the recording is English-only/)).toBeVisible();
+    await userEvent.click(screen.getByRole("checkbox", { name: /This recording contains English speech only/ }));
     await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));
     expect(await screen.findByRole("alert")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));

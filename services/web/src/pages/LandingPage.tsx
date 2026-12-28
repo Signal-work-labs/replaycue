@@ -69,7 +69,7 @@ export function LandingPage() {
             <a className="landing-primary" href="#/signin">Sign in to your workspace</a>
             <a className="landing-secondary" href="https://github.com/Signal-work-labs/replaycue">GitHub project</a>
           </div>
-          <p className="landing-access-note">For invited workspaces. Recorded calls preserve timestamps and explicitly mark unclear audio; automatic speaker labels are unavailable. Speaker-specific coaching requires supplied speaker labels.</p>
+          <p className="landing-access-note">For invited workspaces. English-only recordings preserve timestamps and explicitly mark unclear audio; Hindi and mixed-language audio require a supplied transcript. automatic speaker labels are unavailable. Speaker-specific coaching requires supplied speaker labels.</p>
         </div>
 
         <figure className="landing-signal">

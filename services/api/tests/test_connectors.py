@@ -142,6 +142,20 @@ def test_webhook_validates_payload(webhook_env):
     ]
 
 
+def test_restricted_release_rejects_raw_connector_audio_before_queue(webhook_env, monkeypatch):
+    monkeypatch.setenv("CALLSIGHT_ASR_PROVIDER", "native_ct2_full")
+    monkeypatch.setenv("CALLSIGHT_NATIVE_RELEASE_PROFILE", "multilingual-small/en")
+    monkeypatch.setattr(remote, "check_url", lambda url: None)
+    from callsight import store
+    events = []
+    monkeypatch.setattr(store, "audit", lambda *args: events.append(args[3]))
+    monkeypatch.setattr(store, "create_queued_call", lambda *args, **kwargs: pytest.fail("raw audio queued"))
+    result = post({"call_id": "raw", "recording_url": "https://recordings.example.com/call.mp3"})
+    assert result.status_code == 422
+    assert "English-only" in result.json()["detail"]
+    assert events == ["call.import_language_unsupported"]
+
+
 def test_webhook_unknown_connector_or_org(webhook_env):
     assert post({"transcript": TRANSCRIPT}, name="nope").status_code == 404
     assert post({"transcript": TRANSCRIPT}, org_id=uuid.uuid4()).status_code == 404

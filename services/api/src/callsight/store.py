@@ -102,6 +102,17 @@ def create_queued_call(
         )
 
 
+def has_declared_native_profile(conn: psycopg.Connection, org_id: UUID, call_id: UUID, profile: str) -> bool:
+    """The authenticated upload and its declaration are committed together.
+    Old jobs and raw connector recordings never acquire a declaration implicitly.
+    """
+    return bool(conn.execute(
+        "SELECT 1 FROM audit_log WHERE org_id = %s AND target = %s AND action = 'call.create'"
+        " AND details->>'source' = 'audio' AND details->>'native_release_profile' = %s LIMIT 1",
+        (org_id, str(call_id), profile),
+    ).fetchone())
+
+
 def set_recording_key(conn: psycopg.Connection, call_id: UUID, claimed_at: datetime, key: str) -> bool:
     with conn.transaction():
         return bool(conn.execute(
