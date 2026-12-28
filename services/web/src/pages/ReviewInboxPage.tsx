@@ -143,10 +143,13 @@ export function ReviewInboxPage() {
     <div className="review-inbox">
       <header className="page-head overview-head">
         <div>
-          <h1>Review inbox</h1>
-          <p>Assign flagged calls and track coaching follow-ups.</p>
+          <h1>Review inbox &amp; coaching queue</h1>
+          <p>Review flagged calls, assign ownership, and track evidence-linked coaching actions.</p>
         </div>
-        <Link className="btn" to="/">Browse calls</Link>
+        <div className="row-actions"><Link className="btn" to="/">Browse calls</Link><button className="btn primary" type="button" onClick={() => {
+          const queue = document.getElementById("review-coaching-queue");
+          queue?.scrollIntoView({block:"start"}); queue?.focus();
+        }}>Coaching actions</button></div>
       </header>
       <div className="seg-ctl review-filters" role="group" aria-label="Review queue">
         {VIEWS.map(({ value, label }) => (
@@ -190,7 +193,7 @@ export function ReviewInboxPage() {
           )}
         </section>
       )}
-      <CoachingActions />
+      <div id="review-coaching-queue" className="settings-anchor" tabIndex={-1}><CoachingActions /></div>
     </div>
   );
 }

@@ -69,7 +69,7 @@ export function DealsPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Deals</h1>
+        <div className="page-title"><h1>Deals</h1><p>Link conversations to opportunities and review the latest risks.</p></div>
         <span className="count">
           {`${deals.length} deal${deals.length === 1 ? "" : "s"}${atRisk ? `, ${atRisk} with warnings` : ""}`}
         </span>

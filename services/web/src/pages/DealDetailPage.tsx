@@ -47,7 +47,7 @@ export function DealDetailPage() {
     <>
       <Link to="/deals">← All deals</Link>
       <div className="page-head" style={{ marginTop: 8 }}>
-        <h1>{deal.name}</h1>
+        <div className="page-title"><h1>{deal.name}</h1><p>Review linked conversations and deal warnings.</p></div>
         {deal.source !== "manual" && <Chip severity="info">{deal.source}</Chip>}
       </div>
 
@@ -78,19 +78,9 @@ export function DealDetailPage() {
         </div>
       </div>
 
-      {deal.risks.length > 0 && (
-        <section className="panel" aria-label="Warnings" style={{ marginBottom: 16 }}>
-          <h2>Warnings</h2>
-          <ul className="risks">
-            {deal.risks.map((r, i) => (
-              <li key={i}>{r}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-
+      <div className="deal-detail-grid">
       <section className="panel" aria-label="Calls">
-        <h2>Calls</h2>
+        <h2>Call history</h2>
         {deal.call_list.length ? (
           <div className="table-wrapper" role="region" tabIndex={0} aria-label="Deal calls">
             <table>
@@ -122,6 +112,12 @@ export function DealDetailPage() {
           <p className="empty">No calls linked yet. Open a call and pick this deal.</p>
         )}
       </section>
+      <section className="panel deal-risks" aria-label="Warnings">
+        <h2>Risks and warnings</h2>
+        {deal.risks.length ? <ul className="risks">{deal.risks.map((r, i) => <li key={i}>{r}</li>)}</ul> : <p className="meta">No warnings reported in the linked calls.</p>}
+        <Link to="/reviews">Open coaching queue →</Link>
+      </section>
+      </div>
     </>
   );
 }

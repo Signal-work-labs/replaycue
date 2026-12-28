@@ -81,6 +81,56 @@ describe("ReplayCue React UI", () => {
     expect(screen.queryByRole("link", { name: "Continue with Google" })).not.toBeInTheDocument();
   });
 
+
+  it("lets anonymous visitors try the fictional evidence demo without creating a call or API key", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input) === "/health") return jsonResponse({ status: "ok", version: "0.8.0" });
+      return jsonResponse({ detail: "Unauthorized" }, 401);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Every call. More context." })).toBeVisible();
+    expect(screen.getByText(/automatic speaker labels are unavailable/)).toBeVisible();
+    await userEvent.click(screen.getByText("Try a fictional evidence review"));
+    const demo = screen.getByRole("region", {name:"First-call demo"});
+    const quote = within(demo).getByRole("button", {name:/Rep.*12:48/});
+    await userEvent.click(quote);
+    expect(quote).toHaveAttribute("aria-pressed","true");
+    expect(within(demo).getByText("Send the agreed pricing breakdown by tomorrow.")).toBeVisible();
+    expect(fetchMock.mock.calls.some(([input, init]) => String(input).startsWith("/v1/") || (init?.method && init.method !== "GET"))).toBe(false);
+    expect(localStorage.getItem("callsight.apiKey")).toBeNull();
+  });
+
+  it("preserves the invitation acceptance flow with an actual supplied token", async () => {
+    window.location.hash = "#/accept-invitation?token=synthetic-invite";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/health") return jsonResponse({ status: "ok", version: "0.8.0" });
+      if (url === "/auth/invitations/accept") return jsonResponse({accepted:true});
+      return jsonResponse({detail:"Unauthorized"},401);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", {name:"Accept your ReplayCue invitation"})).toBeVisible();
+    await userEvent.click(screen.getByRole("button", {name:"Accept invitation"}));
+    expect(await screen.findByRole("heading",{name:"Invitation accepted"})).toBeVisible();
+    expect(fetchMock.mock.calls.find(([input]) => String(input)==="/auth/invitations/accept")?.[1]?.body).toBe(JSON.stringify({token:"synthetic-invite"}));
+    expect(screen.getByRole("link",{name:"Continue with Google"})).toHaveAttribute("href","/auth/login");
+  });
+
+  it("does not expose the platform administration screen or API to a workspace admin", async () => {
+    window.location.hash = "#/platform";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/health") return jsonResponse({status:"ok",version:"0.8.0"});
+      if (url === "/auth/me") return jsonResponse({actor:"user:workspace@example.test",org_id:"workspace-1",admin:true,semantic_search:false});
+      if (url.startsWith("/v1/trends")) return jsonResponse({totals:{calls:0,avg_score:null,calls_without_next_step:0,calls_with_high:0},weekly:[],needs_attention:[]});
+      if (url.startsWith("/v1/calls")) return jsonResponse([]);
+      return jsonResponse({},404);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading",{name:"Overview"})).toBeVisible();
+    expect(screen.queryByRole("link",{name:"Platform admin"})).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input])=>String(input).startsWith("/v1/platform/"))).toBe(false);
+  });
   it("shows overview metrics, links to flagged calls, and opens the add call form", async () => {
     window.location.hash = "#/overview";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -465,7 +515,7 @@ describe("ReplayCue React UI", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Trends" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Coaching & call trends" })).toBeInTheDocument();
     const toggleButtons = screen.getAllByRole("button", { name: "Show as table" });
     await userEvent.click(toggleButtons[0]);
     expect(screen.getByRole("button", { name: "Show as chart" })).toBeInTheDocument();
@@ -474,8 +524,9 @@ describe("ReplayCue React UI", () => {
     const compBox = await screen.findByLabelText("Competitor names");
     await userEvent.clear(compBox);
     await userEvent.type(compBox, "Gong\nChorus");
-    const saveButtons = screen.getAllByRole("button", { name: "Save" });
-    await userEvent.click(saveButtons[0]);
+    const competitorForm = compBox.closest("form");
+    expect(competitorForm).not.toBeNull();
+    await userEvent.click(within(competitorForm!).getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText(/Saved 2 competitor name\(s\)/)).toBeInTheDocument();
     expect(savedCompetitors).toEqual(["Gong", "Chorus"]);
@@ -571,6 +622,7 @@ describe("ReplayCue React UI", () => {
       if (url === "/v1/calls/upload" && init?.method === "POST") {
         attempts += 1;
         expect((init.body as FormData).get("file")).toBeInstanceOf(File);
+        expect((init.body as FormData).get("recording_language")).toBe("en");
         return attempts === 1 ? jsonResponse({ detail: "Could not upload recording" }, 503)
           : jsonResponse({ id: "q1", status: "queued" }, 202);
       }
@@ -582,6 +634,10 @@ describe("ReplayCue React UI", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Upload a recording" }));
     const picker = screen.getByLabelText(/Recording \(wav/);
     await userEvent.upload(picker, new File(["WAV fixture"], "sample.wav", { type: "audio/wav" }));
+    await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));
+    expect(attempts).toBe(0);
+    expect(await screen.findByText(/Confirm the recording is English-only/)).toBeVisible();
+    await userEvent.click(screen.getByRole("checkbox", { name: /This recording contains English speech only/ }));
     await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));
     expect(await screen.findByRole("alert")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }));

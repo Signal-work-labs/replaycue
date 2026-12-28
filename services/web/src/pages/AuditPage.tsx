@@ -52,8 +52,8 @@ export function AuditPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Audit log</h1>
-        <span className="count">who created, read, played or deleted what</span>
+        <div className="page-title"><h1>Workspace audit log</h1><p>Review recorded access and changes in your workspace.</p></div>
+        <span className="count">{rows.length} events</span>
       </div>
       <section className="panel">
         {rows.length ? (

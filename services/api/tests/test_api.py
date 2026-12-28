@@ -118,6 +118,8 @@ def test_public_landing_is_crawlable_without_running_javascript():
     assert html.h1s == 1
     assert "Every call." in raw and "More context." in raw
     assert "Fictional transcript excerpt" in raw
+    assert "automatic speaker labels are unavailable" in raw
+    assert "Fictional conversation with supplied speaker labels" in raw
     assert "Open-source sales call intelligence." in raw
     assert html.canonical == "https://replaycue.signalworklabs.dev/"
     assert {"#/signin", "#features", "#self-hosted",

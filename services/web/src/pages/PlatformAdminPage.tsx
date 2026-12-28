@@ -82,7 +82,7 @@ export function PlatformAdminPage() {
   return (
     <div className="platform-admin-page">
       <header className="page-head overview-head">
-        <div><h1>Platform administration</h1><p>Create workspaces and invite people by email.</p></div>
+        <div><h1>Platform workspace management</h1><p>Create workspaces, manage invitations and review platform activity.</p></div>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {message && <p className="success" role="status">{message}</p>}

@@ -1,0 +1,16 @@
+# Qualification only: same base + production compose, isolated synthetic project.
+services:
+  db:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  api:
+    ports: !reset []
+  worker:
+    environment:
+      CALLSIGHT_DIARIZATION: ""
+  proxy:
+    ports: !reset []
+networks:
+  default:
+    internal: true

@@ -35,6 +35,7 @@ services:
       retries: 10
 
   api:
+    image: ${REPLAYCUE_APP_IMAGE:-replaycue-app:local}
     build:
       context: .
       dockerfile: services/api/Dockerfile
@@ -56,7 +57,8 @@ services:
       CALLSIGHT_WHISPER_MODEL: ${CALLSIGHT_WHISPER_MODEL:-small}
       CALLSIGHT_SECRET_KEY: ${CALLSIGHT_SECRET_KEY:-}
       CALLSIGHT_RETENTION_DAYS: ${CALLSIGHT_RETENTION_DAYS:-0}
-      CALLSIGHT_DIARIZATION: ${CALLSIGHT_DIARIZATION:-}
+      CALLSIGHT_ASR_PROVIDER: native_ct2_full
+      CALLSIGHT_DIARIZATION: ""
       HF_TOKEN: ${HF_TOKEN:-}
       CALLSIGHT_PUBLIC_URL: ${CALLSIGHT_PUBLIC_URL:-http://localhost:${CALLSIGHT_PORT:-8000}}
       CALLSIGHT_OIDC_ISSUER: ${CALLSIGHT_OIDC_ISSUER:-}
@@ -90,12 +92,17 @@ services:
 
   # Transcribes and analyzes uploaded recordings. Scale with: docker compose up --scale worker=2
   worker:
+    image: ${REPLAYCUE_APP_IMAGE:-replaycue-app:local}
     build:
       context: .
       dockerfile: services/api/Dockerfile
     command: ["python", "-m", "callsight.worker"]
     environment:
       <<: *callsight-env
+      CALLSIGHT_ASR_PROVIDER: native_ct2_full
+      # Release scope: transcription only, no experimental speaker identification.
+      CALLSIGHT_DIARIZATION: ""
+      CALLSIGHT_DIRECT_CT2_SOCKET: /socket/asr.sock
       CALLSIGHT_SUPER_ADMIN_EMAILS: ""
       CALLSIGHT_SMTP_HOST: ""
       CALLSIGHT_SMTP_PORT: 587
@@ -104,9 +111,63 @@ services:
       CALLSIGHT_SMTP_FROM: ""
       CALLSIGHT_SMTP_STARTTLS: "true"
       CALLSIGHT_RESEND_API_KEY: ""
-    depends_on: *callsight-deps
+    depends_on:
+      <<: *callsight-deps
+      native-asr:
+        condition: service_healthy
+    group_add: ["65532"]
     volumes:
-      - whisper-cache:/home/appuser/.cache
+      - native-socket:/socket:ro
+
+  # Private native inference. No DB, S3 or third-party credentials enter this service.
+  socket-init:
+    image: ${REPLAYCUE_NATIVE_IMAGE:-replaycue-native-pipeline:local}
+    pull_policy: never
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    read_only: true
+    volumes:
+      - native-socket:/socket
+      - native-spool:/spool
+    # Never delete here. On restarts verify ownership; only the locked native
+    # process can reclaim its validated abandoned temp files.
+    command: ["/bin/sh", "-ec", "if test -z \"$$(ls -A /socket)\"; then chmod 0750 /socket; chown 65532:65532 /socket; else test \"$$(stat -c '%u:%g:%a' /socket)\" = 65532:65532:750; fi; if test -z \"$$(ls -A /spool)\"; then chmod 0700 /spool; chown 65532:65532 /spool; else test \"$$(stat -c '%u:%g:%a' /spool)\" = 65532:65532:700; fi"]
+
+  native-asr:
+    image: ${REPLAYCUE_NATIVE_IMAGE:-replaycue-native-pipeline:local}
+    pull_policy: never
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    network_mode: none
+    read_only: true
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
+    stop_grace_period: 6h
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m
+    depends_on:
+      socket-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "test", "-S", "/socket/asr.sock"]
+      interval: 2s
+      timeout: 2s
+      retries: 90
+    volumes:
+      - native-socket:/socket
+      - native-spool:/spool
+      - type: bind
+        source: ${REPLAYCUE_ASSETS:-./native-model-assets}
+        target: /fixtures
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["/usr/local/bin/native-asr", "--socket-full", "/socket/asr.sock", "/fixtures/model", "/fixtures/vad.onnx", "${REPLAYCUE_MODEL_KIND:-english}", "${REPLAYCUE_LANGUAGE:-en}", "/spool"]
 
   # Optional local LLM. Start with: docker compose --profile local-llm up
   ollama:
@@ -119,4 +180,6 @@ volumes:
   db-data:
   minio-data:
   ollama-data:
-  whisper-cache:
+  whisper-cache: # retained for legacy exact-image rollback; native does not mount it
+  native-socket:
+  native-spool:

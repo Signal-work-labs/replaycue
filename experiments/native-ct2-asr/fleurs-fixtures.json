@@ -1,0 +1,60 @@
+{
+  "source": "Google FLEURS, CC-BY-4.0: https://huggingface.co/datasets/google/fleurs; test extraction: https://huggingface.co/datasets/FluidInference/fleurs-full",
+  "revision": "1cca811bb8ea4d370345f108f00518167040282c",
+  "files": [
+    {
+      "file": "fr_fr_0000.wav",
+      "language": "fr",
+      "sha256": "f3bcc73d77ba26bb9c312383cc1a56a84a2c3a8eaa93ff321783c2353c6f9790",
+      "reference": "l'accident a eu lieu en terrain montagneux et il semblerait que cela ait été causé par un incendie malveillant"
+    },
+    {
+      "file": "fr_fr_0001.wav",
+      "language": "fr",
+      "sha256": "f1d3ef454b67e638388c6406c57ff7ec9768d2ab4c5d8e8356c630024e1543a5",
+      "reference": "nous sommes d'accord avec la déclaration de l'usoc comité olympique des états-unis selon laquelle les intérêts de nos athlètes et de nos clubs ainsi que de leur sport pourraient être mieux servis. cela peut être fait en allant de l'avant et en procédant plutôt à des changements significatifs au sein de notre organisation qu'à la révocation d'accréditation"
+    },
+    {
+      "file": "fr_fr_0002.wav",
+      "language": "fr",
+      "sha256": "aecaf5d68bee13052e2c9f48702e2c4c66cc3b3a359c181e4f730058d1ca23bb",
+      "reference": "il a ajouté qu’« on ne devrait cependant pas leur demander d’assumer des obligations qui dépassent leur stade de développement leur responsabilité et leurs capacités. »"
+    },
+    {
+      "file": "hi_in_0000.wav",
+      "language": "hi",
+      "sha256": "38cf0e883d64ae257288bce89cf41a9c4a693b218c3381d5bd462d90bf7b7ed6",
+      "reference": "कुछ अणुओं में अस्थिर केंद्रक होता है जिसका मतलब यह है कि उनमें थोड़े या बिना किसी झटके से टूटने की प्रवृत्ति होती है"
+    },
+    {
+      "file": "hi_in_0001.wav",
+      "language": "hi",
+      "sha256": "39f91e5112c883518169024a6853921d2f4bea402f1e6a3bd3c05d99f9a5fae9",
+      "reference": "ग्रीनलैंड को बहुत कम जगह बसाया गया था नॉर्स सगास में वे कहते हैं कि एरिक रेड हत्या के लिए आइसलैंड से निर्वासित किया गया था और आगे पश्चिम की यात्रा करते समय ग्रीनलैंड मिला जिसे ग्रीनलैंड नाम दिया गया"
+    },
+    {
+      "file": "hi_in_0002.wav",
+      "language": "hi",
+      "sha256": "3423fa5ade955d770be244a88158ae875d0b30d84b5fda63a682aa2042ccccf3",
+      "reference": "ऐसी कोई वैश्विक परिभाषा नहीं है जिसके लिए निर्मित सामान एंटीक होते हैं कुछ कर एजेंसियां 100 साल से पुराने सामान को एंटीक के तौर पर परिभाषित करती हैं"
+    },
+    {
+      "file": "ja_jp_0000.wav",
+      "language": "ja",
+      "sha256": "26b6cd491b5d52cf05d89207cb88499cdaba89749aebc29c8f216e834e3d9071",
+      "reference": "インターネットで 敵対的環境コース について検索すると おそらく現地企業の住所が出てくるでしょう"
+    },
+    {
+      "file": "ja_jp_0001.wav",
+      "language": "ja",
+      "sha256": "258fe8b9954d74c44bcfeb93317fff647f0a0f9135c472f4af32f6db5b02281e",
+      "reference": "また 北側に行くなら世界的に有名なマリア像の聖地であるファティマの聖母の聖域神社を訪れましょう"
+    },
+    {
+      "file": "ja_jp_0002.wav",
+      "language": "ja",
+      "sha256": "bc4947522ebee189fa5f375e24b5f4cb84a66f264a39bfff241c5bfee01b0a34",
+      "reference": "バルセロナの公用語はカタルーニャ語とスペイン語です 約半数がカタルーニャ語を好み 大多数がカタルーニャ語を理解し ほぼ全員がスペイン語を知っています"
+    }
+  ]
+}

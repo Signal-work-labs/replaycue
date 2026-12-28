@@ -1,0 +1,48 @@
+# Research candidate: source-built Sherpa, patched KissFFT, shared pinned ORT.
+ARG NATIVE
+FROM ${NATIVE} AS native
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48 AS build
+RUN apk add --no-cache build-base=1-r11 cmake=4.5.2-r0 ninja-build=1.13.2-r6
+# Wolfi installs the pinned Ninja binary under its private tool directory.
+RUN /usr/lib/ninja-build/bin/ninja --version && /usr/bin/gcc --version && /usr/bin/g++ --version
+COPY --from=native /opt/ct2/lib/libonnxruntime.so.1.32.0 /opt/ct2/lib/
+COPY --from=native /opt/ct2/lib/libonnxruntime_providers_shared.so /opt/ct2/lib/
+COPY onnxruntime*.h /ort-include/
+COPY sherpa-source /sherpa-src/
+COPY diarize.cpp /src/
+# No network in configure/build: every fetched source input is pinned by
+# prepare-sherpa-source.py, including nested Eigen and patched KissFFT.
+RUN --network=none set -e; \
+    ln -s libonnxruntime.so.1.32.0 /opt/ct2/lib/libonnxruntime.so; \
+    ln -s libonnxruntime.so.1.32.0 /opt/ct2/lib/libonnxruntime.so.1; \
+    SHERPA_ONNXRUNTIME_INCLUDE_DIR=/ort-include SHERPA_ONNXRUNTIME_LIB_DIR=/opt/ct2/lib \
+      cmake -S /sherpa-src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_MAKE_PROGRAM=/usr/lib/ninja-build/bin/ninja \
+      -DPYTHON_EXECUTABLE=/bin/false \
+      -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ \
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=ON \
+      -DSHERPA_ONNX_ENABLE_PYTHON=OFF -DSHERPA_ONNX_ENABLE_TESTS=OFF \
+      -DSHERPA_ONNX_ENABLE_BINARY=OFF -DSHERPA_ONNX_ENABLE_TTS=OFF \
+      -DSHERPA_ONNX_ENABLE_PORTAUDIO=OFF -DSHERPA_ONNX_ENABLE_WEBSOCKET=OFF \
+      -DSHERPA_ONNX_ENABLE_C_API=ON -DSHERPA_ONNX_ENABLE_SPEAKER_DIARIZATION=ON \
+      -DSHERPA_ONNX_BUILD_C_API_EXAMPLES=OFF -DSHERPA_ONNX_USE_PRE_INSTALLED_ONNXRUNTIME_IF_AVAILABLE=ON; \
+    cmake --build /build --target sherpa-onnx-c-api --parallel 2; \
+    test -f /build/lib/libsherpa-onnx-c-api.so; \
+    mkdir /out; cp /build/lib/libsherpa-onnx-c-api.so /out/; \
+    g++ -std=c++17 -O2 -I/sherpa-src /src/diarize.cpp -L/out -lsherpa-onnx-c-api \
+      -L/opt/ct2/lib -lonnxruntime -Wl,--disable-new-dtags,-rpath,/opt/diarization/lib:/opt/ct2/lib \
+      -Wl,-rpath-link,/opt/ct2/lib -o /out/replaycue-diarize; \
+    readelf -d /out/libsherpa-onnx-c-api.so | grep NEEDED; \
+    readelf -d /out/replaycue-diarize | grep NEEDED; \
+    cd /out; sha256sum libsherpa-onnx-c-api.so replaycue-diarize > binary.sha256
+FROM native AS candidate
+USER 0:0
+COPY --from=build /out/libsherpa-onnx-c-api.so /opt/diarization/lib/
+COPY --from=build /out/replaycue-diarize /opt/diarization/bin/
+COPY --from=build /out/binary.sha256 /opt/diarization/provenance/
+COPY sherpa-source/replaycue-source-lock.json /opt/diarization/provenance/
+RUN set -e; chmod 0555 /opt/diarization/bin/replaycue-diarize; \
+    test ! -e /opt/diarization/lib/libonnxruntime.so; \
+    /lib/ld-linux-aarch64.so.1 --list /opt/diarization/bin/replaycue-diarize; \
+    /lib/ld-linux-aarch64.so.1 --list /usr/local/bin/native-asr
+USER 65532:65532

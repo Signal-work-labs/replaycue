@@ -113,3 +113,25 @@
   .landing-primary:hover { background: #294ac6; }
   .landing-demo-image { box-shadow: none; }
 }
+
+/* Optional fictional interactive sample, never backed by workspace data. */
+.landing-demo-disclosure { margin: 0 0 48px; border: 1px solid var(--landing-line); border-radius: 12px; background: var(--landing-paper); }
+.landing-demo-disclosure summary { padding: 16px 20px; cursor: pointer; color: var(--landing-blue); font-weight: 650; }
+.landing-interactive-demo { margin: 0 16px 16px; }
+.landing-interactive-demo { border:1px solid var(--line); background:var(--panel); border-radius:12px; overflow:hidden; }
+.landing-interactive-demo > header { padding:15px 20px; background:var(--panel-alt); border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.landing-interactive-demo > header div { display:grid; gap:4px; }
+.landing-interactive-demo > header strong { font-family:var(--font-display); font-size:16px; }
+.landing-interactive-demo > header small,.landing-demo-instruction { color:var(--muted); font-size:13px; }
+.landing-demo-ready { background:#dcfce7; color:#14532d; padding:4px 10px; border-radius:999px; font-size:12px; }
+.landing-demo-content { padding:20px; display:grid; gap:14px; }
+.landing-demo-instruction { margin:0; }
+.landing-moments { display:grid; gap:8px; }
+.landing-moments button { background:var(--panel); border:1px solid var(--line); border-radius:8px; text-align:left; color:var(--text); padding:11px 12px; display:grid; gap:5px; font-size:13px; line-height:1.5; }
+.landing-moments button:hover,.landing-moments button[aria-pressed=true] { border-color:var(--accent); }
+.landing-moments button[aria-pressed=true] { background:var(--accent-soft); }
+.landing-moment-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.landing-moment-head time { font:500 12px var(--font-mono); color:var(--accent); }
+.landing-demo-action { background:var(--panel-alt); border:1px solid var(--line); border-radius:8px; padding:14px; display:grid; gap:6px; }
+.landing-demo-action > span { color:var(--accent); font-size:12px; font-weight:650; }
+.landing-demo-action small { color:var(--muted); font-size:12px; }

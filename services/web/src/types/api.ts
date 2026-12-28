@@ -200,6 +200,7 @@ export interface CallSummary {
   duration_s: number | null;
   created_at: string;
   score: number | null;
+  transcription_status?: "partial" | null;
   insight_count: number;
   high_count: number;
   medium_count: number;
@@ -219,7 +220,10 @@ export interface CallDetail {
   speakers: string[];
   talk_share: Record<string, number> | null;
   summary: string | null;
-  stats: CallStats | null;
+  speaker_attribution?: "unverified" | null;
+  transcription_status?: "partial" | null;
+  unclear_audio?: { start_s: number; end_s: number }[];
+  stats: CallStats | { speaker_attribution: "unverified"; transcription_status?: "partial"; unclear_audio?: { start_s: number; end_s: number }[] } | null;
   playbook_reviews?: PlaybookReview[];
   insights: InsightItem[];
   segments: SegmentItem[];
@@ -417,6 +421,7 @@ export interface CallImport {
   external_id: string | null;
   source: string;
   status: CallStatus;
+  transcription_status?: "partial" | null;
   created_at: string;
   failure_code: string | null;
   can_retry: boolean;

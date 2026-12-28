@@ -2,6 +2,7 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles/global.css";
+import "./styles/stitch.css";
 import "./styles/landing.css";
 
 // Native section links in the pre-rendered landing also work without JS. If

@@ -1,0 +1,122 @@
+{
+  "sherpa": {
+    "commit": "4d40f91e0ddedf4bc7937aee5a2ca5862785a745",
+    "archive_url": "https://codeload.github.com/k2-fsa/sherpa-onnx/tar.gz/4d40f91e0ddedf4bc7937aee5a2ca5862785a745",
+    "archive_sha256": "471fe179fc14b19e7b37361c0b6db219fc3e9b739bb07d90b04c4ef7d52f0587"
+  },
+  "onnxruntime": {
+    "version": "1.32.0",
+    "commit": "fab30a46491a40f5e4c968b80e8a59acbbb91b53"
+  },
+  "dependencies": [
+    {
+      "name": "kaldi-native-fbank",
+      "repository": "https://github.com/csukuangfj/kaldi-native-fbank",
+      "tag": "v1.23.3",
+      "commit": "24133e7a70326de71c07de2bee68c28e249d53be",
+      "archive_sha256": "1f14b426da8701b6e14acf6c72e7517f42710d7239dc2868e6610b8fc46ae4b0",
+      "cmake_file": "kaldi-native-fbank.cmake",
+      "archive_url": "https://codeload.github.com/csukuangfj/kaldi-native-fbank/tar.gz/refs/tags/v1.23.3"
+    },
+    {
+      "name": "kaldi-native-io",
+      "repository": "https://github.com/csukuangfj/kaldi_native_io",
+      "tag": "v1.23.2",
+      "commit": "af5bc7e794e3d238ccfce4946511fc88bed56dc2",
+      "archive_sha256": "8c0eadd3aa2d9cafe62e82c2e3075a57bc41cac7e83f9553671413f07b070426",
+      "cmake_file": "kaldi-native-io.cmake",
+      "archive_url": "https://codeload.github.com/csukuangfj/kaldi_native_io/tar.gz/refs/tags/v1.23.2"
+    },
+    {
+      "name": "kissfft",
+      "repository": "https://github.com/mborgerding/kissfft",
+      "tag": null,
+      "commit": "8a8e66e33d692bad1376fe7904d87d767730537f",
+      "archive_sha256": "0aea1e377ad95d267c7e78403c000285b56812e7f7c1b3c3d8b1fe27d9b8f9bc",
+      "cmake_file": "kissfft.cmake",
+      "archive_url": "https://codeload.github.com/mborgerding/kissfft/zip/8a8e66e33d692bad1376fe7904d87d767730537f"
+    },
+    {
+      "name": "openfst",
+      "repository": "https://github.com/csukuangfj/openfst",
+      "tag": "v1.8.5-2026-11-21",
+      "commit": "619a3c47e0208c918aa193874bb9fb2db0c59de2",
+      "archive_sha256": "9ea090fd9b17cf4edfbc47ab49f0645d1b70eb48cd21047c1897509c379a9ef1",
+      "cmake_file": "openfst.cmake",
+      "archive_url": "https://codeload.github.com/csukuangfj/openfst/tar.gz/refs/tags/v1.8.5-2026-11-21"
+    },
+    {
+      "name": "utf8proc",
+      "repository": "https://github.com/JuliaStrings/utf8proc",
+      "tag": "v2.12.0",
+      "commit": "79cdd5ab40c79afa559f689ffc13b76812dee1ac",
+      "archive_sha256": "f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111",
+      "cmake_file": "utf8proc.cmake",
+      "archive_url": "https://codeload.github.com/JuliaStrings/utf8proc/tar.gz/refs/tags/v2.12.0"
+    },
+    {
+      "name": "kaldifst",
+      "repository": "https://github.com/k2-fsa/kaldifst",
+      "tag": "v1.9.2",
+      "commit": "d9e9e9b9af671ac0010c8fd6068f53641dbf57b6",
+      "archive_sha256": "8007cfde794f6c5e287d0e5e22753c1cf3503c9b02512fbcd6dc5d75e5b41fa2",
+      "cmake_file": "kaldifst.cmake",
+      "archive_url": "https://codeload.github.com/k2-fsa/kaldifst/tar.gz/refs/tags/v1.9.2"
+    },
+    {
+      "name": "kaldi-decoder",
+      "repository": "https://github.com/k2-fsa/kaldi-decoder",
+      "tag": "v0.6.5",
+      "commit": "46383a7c3ec8eccd20b0946dd0828416d4d8ee3f",
+      "archive_sha256": "05ff4b0350eb6e18f670d0c78903b3c5dab436e4321dffd90ef14f26ea6d7c85",
+      "cmake_file": "kaldi-decoder.cmake",
+      "archive_url": "https://codeload.github.com/k2-fsa/kaldi-decoder/tar.gz/refs/tags/v0.6.5"
+    },
+    {
+      "name": "kaldi-hmm-gmm",
+      "repository": "https://github.com/csukuangfj/kaldi-hmm-gmm",
+      "tag": "v1.4.0",
+      "commit": "e554201b055e3ca0d51d5bdad0c2c1e555046852",
+      "archive_sha256": "8bf0e2e13fe9f2a8d24ac6cc8ec74baba2e7d97dbe75da6b2733b0733b02d59b",
+      "cmake_file": "kaldi-hmm-gmm.cmake",
+      "archive_url": "https://codeload.github.com/csukuangfj/kaldi-hmm-gmm/tar.gz/refs/tags/v1.4.0"
+    },
+    {
+      "name": "simple-sentencepiece",
+      "repository": "https://github.com/pkufool/simple-sentencepiece",
+      "tag": "v0.7",
+      "commit": "62dd423df1d51da5ea06f1c3a046fc04f01b4f39",
+      "archive_sha256": "1748a822060a35baa9f6609f84efc8eb54dc0e74b9ece3d82367b7119fdc75af",
+      "cmake_file": "simple-sentencepiece.cmake",
+      "archive_url": "https://codeload.github.com/pkufool/simple-sentencepiece/tar.gz/refs/tags/v0.7"
+    },
+    {
+      "name": "json",
+      "repository": "https://github.com/nlohmann/json",
+      "tag": "v3.12.0",
+      "commit": "55f93686c01528224f448c19128836e7df245f72",
+      "archive_sha256": "4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187",
+      "cmake_file": "json.cmake",
+      "archive_url": "https://codeload.github.com/nlohmann/json/tar.gz/refs/tags/v3.12.0"
+    },
+    {
+      "name": "hclust-cpp",
+      "repository": "https://github.com/csukuangfj/hclust-cpp",
+      "tag": "2026-02-25",
+      "commit": "db76039198979ce8d03632ab6ef14fe6accb127c",
+      "archive_sha256": "8f14e024c709d73afb40ae69cb22de4b73dba67cbce40f2e518813da8139ab56",
+      "cmake_file": "hclust-cpp.cmake",
+      "archive_url": "https://codeload.github.com/csukuangfj/hclust-cpp/tar.gz/refs/tags/2026-02-25"
+    },
+    {
+      "name": "eigen",
+      "repository": "https://gitlab.com/libeigen/eigen",
+      "tag": "5.0.1",
+      "commit": "bc3b39870ecb690a623a3f49149a358b95c5781d",
+      "archive_sha256": "e9c326dc8c05cd1e044c71f30f1b2e34a6161a3b6ecf445d56b53ff1669e3dec",
+      "cmake_file": null,
+      "archive_url": "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz"
+    }
+  ],
+  "scope": "Declared Sherpa CMake source closure with nested Eigen, using the existing candidate ONNX Runtime. Not a complete attestation of vendor ONNX Runtime embedded components."
+}

@@ -210,7 +210,7 @@ export function CallsPage() {
   return (
     <>
       <div className="page-head">
-        <h1>Calls</h1>
+        <div className="page-title"><h1>Call library</h1><p>Search recordings and transcripts, filter by review status, or add a call.</p></div>
         {countLabel && <span className="count">{countLabel}</span>}
         <span className="spacer" />
         {!effectiveMeaning && me?.admin && (
@@ -454,7 +454,7 @@ export function CallsPage() {
                           <span className="sub">{c.source}</span>
                         </td>
                         <td>
-                          <StatusTag status={c.status} />
+                          <StatusTag status={c.transcription_status === "partial" ? "partial" : c.status} />
                         </td>
                         <td className="hide-sm mono">{c.duration_s == null ? "–" : fmtTime(c.duration_s)}</td>
                         <td>
