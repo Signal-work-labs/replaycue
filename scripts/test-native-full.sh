@@ -103,7 +103,12 @@ docker run -d --name "$name" --network none --read-only --cap-drop ALL \
 # AF_UNIX listener (SO_ACCEPTCON) and completed spool reclamation.
 native_ready() {
   docker exec "$name" sh -ec 'test -S /socket/asr.sock && test -z "$(ls -A /spool)"' &&
-    docker exec "$name" awk '$4 == "00010000" && $5 == "0001" && $6 == "01" && $8 == "/socket/asr.sock" {found=1} END {exit !found}' /proc/net/unix
+    docker exec "$name" sh -ec '
+      while read -r number ref protocol flags type state inode path; do
+        if [ "$flags" = 00010000 ] && [ "$type" = 0001 ] && [ "$state" = 01 ] && [ "$path" = /socket/asr.sock ]; then exit 0; fi
+      done < /proc/net/unix
+      exit 1
+    '
 }
 wait_for_native() {
   for try in $(seq 1 120); do

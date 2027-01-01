@@ -24,8 +24,9 @@ def inspect_native(image, revision):
     legacy.command("docker", "run", "--rm", "--pull=never", "--network=none",
                    "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
                    image, "sh", "-ec", '''
-test -x /usr/local/bin/native-asr && test -x /usr/local/bin/replaycue-audio-decode
-if command -v python || command -v python3 || apk info -e sqlite-libs; then exit 1; fi
+if [ ! -x /usr/local/bin/native-asr ] || [ ! -x /usr/local/bin/replaycue-audio-decode ] || [ ! -s /lib/apk/db/installed ]; then exit 1; fi
+if [ ! -x /usr/bin/sha256sum ] || [ -e /bin/busybox ]; then exit 1; fi
+if command -v python || command -v python3 || apk info -e sqlite-libs || apk info -e busybox; then exit 1; fi
 for binary in native-asr replaycue-audio-decode; do
   libs=$(/lib/ld-linux-aarch64.so.1 --list /usr/local/bin/$binary)
   if echo "$libs" | grep -Ei 'libsqlite|libpython|libav(codec|format|util|filter|device)|libsw(resample|scale)|ffmpeg|not found'; then exit 1; fi

@@ -13,7 +13,21 @@ COPY engine.hpp native.cpp hindi-terminal.hpp hindi-terminal-test.cpp meeting-co
 RUN g++ -std=c++17 -O2 /src/hindi-terminal-test.cpp -o /tmp/hindi-terminal-test && /tmp/hindi-terminal-test && rm /tmp/hindi-terminal-test
 RUN g++ -std=c++17 -O2 /src/meeting-context-test.cpp -o /tmp/meeting-context-test && /tmp/meeting-context-test && rm /tmp/meeting-context-test
 RUN g++ -std=c++17 -O3 -I/include /src/native.cpp -L/opt/ct2/lib -l:libctranslate2-4090c781.so.4.9.4 -l:libonnxruntime.so.1.32.0 -lutf8proc -Wl,-rpath,/opt/ct2/lib -Wl,-rpath-link,/opt/ct2/lib -o /native-asr
-FROM runtime AS candidate
+# Build a signed package root from scratch: BusyBox is never installed in
+# the shipped runtime. Retain every installed package and its APK inventory.
+# The pinned Wolfi base above is only a compilation/tooling stage.
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48 AS packages
+COPY pipeline-runtime.lock /runtime.lock
+RUN set -e; mkdir -p /runtime/etc/apk/keys; \
+    cp /etc/apk/keys/* /runtime/etc/apk/keys/; \
+    cp /etc/apk/repositories /runtime/etc/apk/repositories; \
+    apk --root /runtime --initdb --no-cache add $(cat /runtime.lock); \
+    awk -F: '/^P:/{p=$2}/^V:/{print p"="$2}' /runtime/lib/apk/db/installed | sort > /tmp/runtime-closure; \
+    cmp /tmp/runtime-closure /runtime.lock; \
+    chroot /runtime sh -ec 'if apk info -e busybox || apk info -e sqlite-libs || command -v python || command -v python3; then exit 1; fi; test -x /usr/bin/sha256sum; test -x /usr/bin/test'
+FROM scratch AS candidate
+COPY --from=packages /runtime/ /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 COPY --from=build /opt/ct2/lib /opt/ct2/lib
 COPY --from=donor /opt/venv/lib/python3.14/site-packages/ctranslate2-4.9.4.dist-info /opt/ct2/ctranslate2-4.9.4.dist-info
 COPY --from=donor /opt/venv/lib/python3.14/site-packages/onnxruntime-1.32.0.dist-info /opt/ct2/onnxruntime-1.32.0.dist-info
@@ -21,9 +35,11 @@ COPY --from=donor /usr/local/bin/replaycue-audio-decode /usr/local/bin/replaycue
 COPY --from=build /native-asr /usr/local/bin/native-asr
 COPY --from=build /var/lib/db/sbom/nlohmann-json-dev-3.12.0-r6.spdx.json /opt/ct2/provenance/
 COPY pipeline-runtime.lock pipeline-libs.sha256 /opt/ct2/
-RUN set -e; cd /opt/ct2/lib; sha256sum -c ../pipeline-libs.sha256; \
-    awk -F: '/^P:/{p=$2}/^V:/{print p"="$2}' /lib/apk/db/installed | sort > /tmp/runtime-closure; \
-    cmp /tmp/runtime-closure /opt/ct2/pipeline-runtime.lock; rm /tmp/runtime-closure; \
+RUN set -e; set -o pipefail; cd /opt/ct2/lib; sha256sum -c ../pipeline-libs.sha256; \
+    test -s /lib/apk/db/installed; \
+    actual="$(while IFS= read -r row; do case "$row" in P:*) package="${row#P:}";; V:*) printf '%s=%s\n' "$package" "${row#V:}";; esac; done < /lib/apk/db/installed | LC_ALL=C sort)"; \
+    if [ "$actual" != "$(cat ../pipeline-runtime.lock)" ]; then exit 1; fi; \
     ln -s libonnxruntime.so.1.32.0 /opt/ct2/lib/libonnxruntime.so.1; \
-    if command -v python || command -v python3 || apk info -e sqlite-libs; then exit 1; fi
+    if [ ! -x /usr/bin/sha256sum ] || [ -e /bin/busybox ]; then exit 1; fi; \
+    if command -v python || command -v python3 || apk info -e sqlite-libs || apk info -e busybox; then exit 1; fi
 USER 65532:65532
