@@ -93,6 +93,31 @@ def calibration_screen(metrics,stream_info,separation_time):
          "ready_to_freeze_for_independent_holdout":quality and resource,
          "total_separation_and_asr_seconds":round(total,3),"release_qualified":False}
 
+def verify_calibration_receipt(evidence,calibration_dir,scanner,scanner_sha,db):
+ require(type(evidence) is dict and evidence.get("schema")==guard["EVIDENCE_SCHEMA"]
+         and evidence.get("release_qualified") is False and evidence.get("deployment_authorized") is False,
+         "not exact-image calibration evidence")
+ prior=evidence["local_scan"];built=datetime.fromisoformat(prior["db_built"].replace("Z","+00:00"))
+ counts=prior["severity_counts"]
+ require(type(counts) is dict and all(k in ("Negligible","Low","Unknown","Medium","High","Critical") and type(v) is int and v>=0 for k,v in counts.items())
+      and timedelta(minutes=-5)<=datetime.now(timezone.utc)-built<=timedelta(hours=24)
+      and not any(counts.get(s,0) for s in ("Medium","High","Critical")),"separator scan absent, failed or stale")
+ image=prior["image"]
+ require(type(image) is str and guard["IMAGE"].fullmatch(image) and image!=IMAGE,
+         "exact separator image identity required")
+ expected={"public_packages_audited":len(json.loads((HERE/"versions.json").read_text())),"advisory_matches":0,
+           "source_manifest_sha256":guard["source_manifest"]()}
+ require(evidence["python_audit"]==expected,"separator closure or source manifest mismatch")
+ verified=guard["validate_calibration"](evidence["separator"],calibration_dir)
+ require(evidence["calibration"]==verified,"calibration digest/resource receipt mismatch")
+ # Never trust the recorded zero-findings receipt alone. Repeat exact-image
+ # scan and installed code/closure audit before any separated-stream ASR.
+ current=guard["scan"](image,scanner,scanner_sha,db)
+ require(current["image"]==image,"rechecked separator image mismatch")
+ require(guard["audit_python"](image)==expected,"rechecked separator closure/source mismatch")
+ return verified,current
+
+
 def main():
  p=argparse.ArgumentParser(description=__doc__)
  for n in ("scanner","db-cache","fixture","assets","annotations","calibration-out"):
@@ -106,13 +131,7 @@ def main():
  file=calibration_dir/"calibration-evidence.json"
  require(file.stat().st_size<=65536,"oversized separation evidence")
  evidence=json.loads(file.read_text())
- require(evidence.get("release_qualified") is False and evidence.get("deployment_authorized") is False,
-         "not calibration evidence")
- prior=evidence["local_scan"];built=datetime.fromisoformat(prior["db_built"].replace("Z","+00:00"))
- require(timedelta(minutes=-5)<=datetime.now(timezone.utc)-built<=timedelta(hours=24)
-      and not any(prior["severity_counts"].get(s,0) for s in ("Medium","High","Critical"))
-      and evidence["python_audit"]=={"public_packages_audited":39,"advisory_matches":0},"separator audit absent, failed or stale")
- verified=guard["validate_calibration"](evidence["separator"],calibration_dir)
+ verified,separator_scan=verify_calibration_receipt(evidence,calibration_dir,a.scanner,a.scanner_sha256,a.db_cache)
  for name,h in paired["ASSET_DIGESTS"].items():paired["verify"](a.assets/name,h)
  paired["verify"](a.annotations,paired["conv"]["AMI"]["annotation_sha"])
  refs=paired["reference"](a.annotations,"TS3003a",540)
@@ -132,7 +151,7 @@ def main():
   suppressed=checked["exact_acoustic_duplicates_suppressed"];ambiguous=checked["ambiguous_same_time_same_word_preserved"]
  raw_score=paired["score"](refs,raw);dedup_score=paired["score"](refs,dedup)
  screen=calibration_screen(dedup_score,infos,verified["elapsed_seconds"])
- print(json.dumps({"native_scan":report,"source_sha256":SOURCE,"separator_manifest_sha256":MODEL,
+ print(json.dumps({"native_scan":report,"separator_rescan":separator_scan,"source_sha256":SOURCE,"separator_manifest_sha256":MODEL,
       "raw_score":raw_score,"exact_acoustic_dedup_score":dedup_score,"exact_duplicates_suppressed":suppressed,
       "ambiguous_same_time_same_word_preserved":ambiguous,
       "near_time_same_token_potential_duplicates":potential_duplicates(*[tokens(w)for w in observations]),

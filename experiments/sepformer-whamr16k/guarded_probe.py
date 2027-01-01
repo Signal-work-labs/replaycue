@@ -32,6 +32,8 @@ WEIGHTS={
  "masknet.ckpt":"e5fb8c690668e5d1bbbc9a8256974577093a09cd08e845e9f30024fdd33472ce",
 }
 MODEL=hashlib.sha256(json.dumps(WEIGHTS,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+EVIDENCE_SCHEMA="replaycue-sepformer-calibration-v2"
+IMAGE_FILES={"separator.py":"/opt/sep/separator.py","versions.json":"/opt/sep/versions.json"}
 
 
 def require(condition,message):
@@ -108,24 +110,61 @@ def validate_osv(versions,response):
  return {"public_packages_audited":len(versions),"advisory_matches":0}
 
 
+def source_manifest():
+ return {name:sha(HERE/name) for name in (*IMAGE_FILES,"requirements.lock","Dockerfile","guarded_probe.py","score_calibration.py")}
+
+
+def validate_image_config(config):
+ require(type(config) is dict and config.get("Entrypoint")==["python","-B","/opt/sep/separator.py"]
+         and config.get("User")=="65532:65532" and config.get("Cmd") in (None,[]),
+         "unexpected separator image entrypoint/user")
+ expected={"PYTHONPATH":"/opt/sep/site","PYTHONNOUSERSITE":"1","PYTHONDONTWRITEBYTECODE":"1",
+           "HF_HUB_OFFLINE":"1","HF_DATASETS_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","HOME":"/tmp",
+           "OMP_NUM_THREADS":"2","MKL_NUM_THREADS":"2","OPENBLAS_NUM_THREADS":"2"}
+ raw=config.get("Env")
+ require(type(raw) is list and all(type(x) is str and "=" in x for x in raw),"invalid image environment")
+ env=dict(x.split("=",1) for x in raw)
+ require(len(env)==len(raw) and all(env.get(k)==v for k,v in expected.items())
+         and not any(k in env for k in ("PYTHONHOME","LD_PRELOAD","PYTHONSTARTUP")),"unexpected separator environment")
+
+
+def validate_installed(versions,report):
+ require(type(report) is dict and set(report)=={"packages","file_sha256"},"invalid installed audit")
+ rows=report["packages"]
+ require(type(rows) is list and all(type(x) is list and len(x)==2 and all(type(y) is str for y in x) for x in rows),
+         "invalid installed distribution metadata")
+ actual=dict(rows)
+ require(len(rows)==len(actual) and set(actual)==set(versions) and all(actual[k]==v+("+cpu" if k in ("torch","torchaudio") else "") for k,v in versions.items())
+      and actual["torch"]=="2.16.0+cpu" and actual["torchaudio"]=="2.11.1+cpu","installed Python closure mismatch")
+ manifest=source_manifest()
+ require(report["file_sha256"]=={k:manifest[k] for k in IMAGE_FILES},"separator image code/config bytes do not match reviewed checkout")
+ return manifest
+
+
 def audit_python(image):
  versions=json.loads((HERE/"versions.json").read_text())
- # Verify installed package list without importing any separator or model code.
- code='import importlib.metadata as md,json,re; print(json.dumps({re.sub(r"[-_.]+","-",d.metadata["Name"].lower()):d.version for d in md.distributions(path=["/opt/sep/site"])}))'
+ cfg=subprocess.run(["docker","image","inspect",image,"--format","{{json .Config}}"],
+                    check=True,capture_output=True,text=True,timeout=30).stdout
+ validate_image_config(json.loads(cfg))
+ # Run isolated interpreter only after exact image scan. Inspect metadata and
+ # file bytes without importing any separator/model code or loading checkpoints.
+ code=('import hashlib,importlib.metadata as md,json,re;from pathlib import Path; '
+       'files='+repr(IMAGE_FILES)+'; '
+       'print(json.dumps({"packages":[[re.sub(r"[-_.]+","-",d.metadata["Name"].lower()),d.version] for d in md.distributions(path=["/opt/sep/site"])],'
+       '"file_sha256":{k:hashlib.sha256(Path(v).read_bytes()).hexdigest() for k,v in files.items()}}))')
  base=["docker","run","--rm","--pull","never","--network","none","--read-only","--user","65532:65532",
        "--cap-drop","ALL","--security-opt","no-new-privileges","--memory","256m","--memory-swap","256m","--cpus","1",
        "--pids-limit","64","--entrypoint","python",image]
- result=subprocess.run(base+["-B","-c",code],check=True,capture_output=True,text=True,timeout=30)
- actual=json.loads(result.stdout)
- require(set(actual)==set(versions) and all(actual[k].split("+")[0]==v for k,v in versions.items())
-      and actual["torch"]=="2.16.0+cpu" and actual["torchaudio"]=="2.11.1+cpu","installed Python closure mismatch")
+ result=subprocess.run(base+["-I","-B","-c",code],check=True,capture_output=True,text=True,timeout=30)
+ require(len(result.stdout.encode())<=65536,"oversized installed audit")
+ manifest=validate_installed(versions,json.loads(result.stdout))
  body={"queries":[{"package":{"name":k,"ecosystem":"PyPI"},"version":v} for k,v in versions.items()]}
  req=urllib.request.Request("https://api.osv.dev/v1/querybatch",data=json.dumps(body).encode(),
                              headers={"Content-Type":"application/json"},method="POST")
  with urllib.request.urlopen(req,timeout=45) as r:
   raw=r.read(2_000_001)
  require(len(raw)<=2_000_000,"oversized advisory response")
- return validate_osv(versions,json.loads(raw))
+ return {**validate_osv(versions,json.loads(raw)),"source_manifest_sha256":manifest}
 
 
 def validate_probe(header,report):
@@ -216,7 +255,7 @@ def main():
   require(len(rows)>=2,"unexpected calibration response")
   calibrated=validate_calibration(rows[-1],out)
   require(time.monotonic()-begin<=320,"calibration exceeded wall-time cap")
-  evidence={"local_scan":report,"python_audit":audit,"probe":summary,"separator":rows[-1],
+  evidence={"schema":EVIDENCE_SCHEMA,"local_scan":report,"python_audit":audit,"probe":summary,"separator":rows[-1],
             "calibration":calibrated,"release_qualified":False,"deployment_authorized":False}
   with (out/"calibration-evidence.json").open("x") as f:f.write(json.dumps(evidence,indent=2)+"\n")
   print(json.dumps({"calibration":calibrated,"release_qualified":False}),flush=True)

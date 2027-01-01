@@ -35,6 +35,43 @@ environment to build a source-verified fixed-window ONNX graph, then native
 ONNX Runtime inference under the existing app security gates. No such
 conversion environment or ONNX graph has been qualified here.
 
+## Additional ARM64 base screening (1 January 2027, 18:25 UTC)
+
+The current official Wolfi ARM64 APK index still ends at sqlite-libs
+3.55.0-r0. The newly patched Alpine SQLite package is musl-based and is not
+a supported replacement for Wolfi's glibc Python dependency or the locked
+manylinux wheels. Two other official CPython 3.12 base images were screened
+with the same fresh Grype 0.124.0 database (built 06:21:09 UTC) and unchanged
+medium+ gate:
+
+| Official ARM64 base | Evidence | Result |
+|---|---|---|
+| Docker Hardened Image `dhi.io/python:3.12-debian13`, manifest `466580a4…`, exact local config `50ecc040…` | Exact local image; actual guarded scan-only execution refused it | 3 high + 56 medium matches, including DHI advisory for OpenSSL CVE-2026-72896; no inference |
+| Red Hat `ubi9/python-312`, manifest `35488327…`, image config `15cf47ce…` | Direct immutable registry base screen after local Docker export ran out of space | 112 high + 1299 medium matches; no local exact-image qualification and no inference |
+
+These are package/advisory match counts, not unique CVEs. The latter registry
+screen is sufficient to reject the base but **cannot** substitute for a local
+exact-image pass. `alternative-base-evidence.json` records the full digests,
+counts and selected high advisory examples. No image pruning, weakened scan,
+production action or third-party ONNX graph execution was performed. Public
+third-party ONNX repackagings of the official SepFormer weights are not a
+source-equivalent graph proof; author-supplied parity claims alone are not
+independent qualification.
+
+### Exact-image evidence binding
+
+The calibration evidence v2 now binds the reviewed separator source and
+version file bytes from the scanned image, the complete exact installed
+package version list, and checkout digests for the lock, Dockerfile, guard and
+scorer. It rejects an unexpected entrypoint, root user, environment override,
+duplicate packages or altered source. The scorer independently repeats the
+strict exact separator-image Grype scan and installed closure/OSV audit in
+addition to the existing native ASR scan and recomputes the output receipt.
+It refuses stale/altered/legacy receipts or missing exact local separator
+images before any separated-stream ASR. This does not prove model accuracy;
+no actual separation was possible on any blocked base. Once a compatible
+runtime qualifies, generate a fresh v2 receipt (old receipts are rejected).
+
 ## Pinned model provenance
 
 Official [SpeechBrain model revision 21a5b500](https://huggingface.co/speechbrain/sepformer-whamr16k/tree/21a5b500c6f52fddc387c5d9e5fb13ffd6f039c5),
@@ -138,8 +175,8 @@ python3 -B score_calibration.py \
   --calibration-out /public/calibration-output
 ```
 
-The scorer verifies the exact #93 native ARM64 image with a new strict
-scan, pinned model/VAD hashes, current separation evidence, stream lengths/
+The scorer repeats the exact separator-image scan and closure/source audit and
+verifies the exact #93 native ARM64 image with a new strict scan, pinned model/VAD hashes, current separation evidence, stream lengths/
 digests, current wire and timestamp guards, and compares both raw and the
 #97 conservative exact-acoustic-deduplicated views. It reports possible
 near-time duplicates without deleting distinct acoustics. The pre-registered

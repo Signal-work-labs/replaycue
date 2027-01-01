@@ -1,0 +1,121 @@
+{
+  "schema": "replaycue-sepformer-alternative-base-screen-v1",
+  "checked_at_utc": "2027-01-01T18:25:08Z",
+  "model_inference_executed": false,
+  "release_qualified": false,
+  "deployment_authorized": false,
+  "grype_version": "0.124.0",
+  "grype_sha256": "f2fb53edfb29b781027b92db2d2b9299926d39c04b3dda6f683047dc0f34e388",
+  "wolfi_arm64_latest_sqlite_libs": "3.55.0-r0",
+  "dhi_debian13_python312": {
+    "manifest": "sha256:466580a4b72b38beaf2d661a4ddc3da6964490224c64787bd7c3074f69257231",
+    "image_id": "sha256:50ecc0406ce285c26282d268647f7a7fb5395b6c9cba9cb9d1d5e456ce178689",
+    "scan_source": "local exact image",
+    "architecture": "arm64",
+    "scanner_exit": 2,
+    "db_built": "2027-01-01T06:21:09Z",
+    "severity_matches": {
+      "Medium": 56,
+      "High": 3,
+      "Low": 6,
+      "Negligible": 5
+    },
+    "high_examples": [
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1+dhi2",
+        "id": "DHI-iyni-mwu4-yrar-sdob",
+        "urls": [
+          "https://nvd.nist.gov/vuln/detail/CVE-2026-72896",
+          "https://security-tracker.debian.org/tracker/CVE-2026-72896",
+          "https://ubuntu.com/security/CVE-2026-72896",
+          "http://people.ubuntu.com/~ubuntu-security/cve/CVE-2026-72896"
+        ]
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1+dhi2",
+        "id": "DHI-iyni-mwu4-yrar-sdob",
+        "urls": [
+          "https://nvd.nist.gov/vuln/detail/CVE-2026-72896",
+          "https://security-tracker.debian.org/tracker/CVE-2026-72896",
+          "https://ubuntu.com/security/CVE-2026-72896",
+          "http://people.ubuntu.com/~ubuntu-security/cve/CVE-2026-72896"
+        ]
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1+dhi2",
+        "id": "DHI-iyni-mwu4-yrar-sdob",
+        "urls": [
+          "https://nvd.nist.gov/vuln/detail/CVE-2026-72896",
+          "https://security-tracker.debian.org/tracker/CVE-2026-72896",
+          "https://ubuntu.com/security/CVE-2026-72896",
+          "http://people.ubuntu.com/~ubuntu-security/cve/CVE-2026-72896"
+        ]
+      }
+    ],
+    "gate_passed": false,
+    "actual_scan_only_guard_exit": 1
+  },
+  "redhat_ubi9_python312": {
+    "manifest": "sha256:3548832758035bb7c56b9bd7f261b95bbeaa43560d694d323aa85b3cfc8481a7",
+    "image_id": "sha256:15cf47cec69153f4d9f2a59b3ac35984d37e1d95905002ac540849f1385d281d",
+    "scan_source": "official immutable registry base only",
+    "architecture": "arm64",
+    "scanner_exit": 2,
+    "db_built": "2027-01-01T06:21:09Z",
+    "severity_matches": {
+      "High": 112,
+      "Medium": 1299,
+      "Low": 833,
+      "Negligible": 9
+    },
+    "high_examples": [
+      {
+        "package": "nodejs",
+        "version": "1:22.24.0-1.module+el9.9.0+25595+ae26689d",
+        "id": "CVE-2025-64756",
+        "urls": []
+      },
+      {
+        "package": "nodejs-docs",
+        "version": "1:22.24.0-1.module+el9.9.0+25595+ae26689d",
+        "id": "CVE-2025-64756",
+        "urls": []
+      },
+      {
+        "package": "nodejs-full-i18n",
+        "version": "1:22.24.0-1.module+el9.9.0+25595+ae26689d",
+        "id": "CVE-2025-64756",
+        "urls": []
+      },
+      {
+        "package": "nodejs-libs",
+        "version": "1:22.24.0-1.module+el9.9.0+25595+ae26689d",
+        "id": "CVE-2025-64756",
+        "urls": []
+      },
+      {
+        "package": "npm",
+        "version": "1:10.9.9-1.22.24.0.1.module+el9.9.0+25595+ae26689d",
+        "id": "CVE-2025-64756",
+        "urls": []
+      },
+      {
+        "package": "tar",
+        "version": "7.5.22",
+        "id": "GHSA-mpg7-vg3p-wc3m",
+        "urls": [
+          "https://github.com/isaacs/node-tar/security/advisories/GHSA-mpg7-vg3p-wc3m",
+          "https://nvd.nist.gov/vuln/detail/CVE-2026-140238",
+          "https://github.com/isaacs/node-tar/commit/f351e5b4a8916bc8c8f821d0ad926a17d26ea237",
+          "https://github.com/isaacs/node-tar/releases/tag/v8.0.0"
+        ]
+      }
+    ],
+    "gate_passed": false,
+    "local_exact_scan_completed": false,
+    "local_failure": "Docker export no space left on device; exact registry base screen only, not local image qualification"
+  }
+}
