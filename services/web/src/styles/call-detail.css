@@ -186,3 +186,32 @@
 .partial-transcript-notice { padding: 10px 12px; margin: 0 0 12px; }
 .partial-transcript-notice p { margin: 4px 0 0; font-size: 13px; }
 .unclear-audio-card .seg-body { color: var(--muted); font-style: italic; }
+
+/* Read-only outcome review uses the same workspace tokens and stage layout. */
+.review-outcomes { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.outcomes-heading h3 { font-size: 16px; line-height: 1.4; margin: 0 0 5px; }
+.outcomes-heading p { font-size: 13px; line-height: 1.55; margin: 0 0 7px; }
+.outcomes-warning > div + div { margin-top: 4px; }
+.outcomes-warning { border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 10px; background: var(--panel-alt); font-size: 13px; line-height: 1.5; }
+.outcomes-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 8px; }
+.outcomes-toolbar .seg-ctl { display: flex; flex-wrap: wrap; max-width: 100%; }
+.outcomes-toolbar input { flex: 1 1 190px; min-width: 0; }
+.outcomes-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 12px; }
+.outcomes-empty p { width: 100%; margin: 0 0 3px; line-height: 1.5; }
+.outcome-group { margin-top: 20px; }
+.outcome-group h4 { display: flex; align-items: baseline; gap: 8px; font-size: 14px; margin: 0 0 8px; }
+.outcome-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.outcome-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.outcome-source-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 12px; }
+.outcome-source-meta .mono { font-variant-numeric: tabular-nums; color: var(--accent-light); }
+.outcome-row blockquote { font-size: 14px; line-height: 1.6; margin: 8px 0 10px; }
+.outcome-row blockquote mark { color: var(--text); background: var(--accent-soft); font-weight: 650; }
+.outcome-open { min-height: 40px; }
+.call-review .stage-head { flex-wrap: wrap; gap: 6px; }
+.call-review .stage-head > .seg-ctl { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+@media screen and (max-width: 650px) {
+  .outcome-open { min-height: 44px; }
+  .outcomes-toolbar input { flex-basis: 100%; font-size: 16px; }
+  .call-review .stage-head > .seg-ctl { flex: 1 1 auto; }
+  .call-review .stage-head > .seg-ctl button { padding-inline: 8px; }
+}

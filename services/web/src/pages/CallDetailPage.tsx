@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { apiUrl } from "../api/client";
 import { api } from "../api/endpoints";
 import { CoachingActions } from "../components/CoachingActions";
+import { ReviewOutcomes } from "../components/ReviewOutcomes";
 import { Chip } from "../components/Chip";
 import { ConfirmDialog, type ConfirmState } from "../components/ConfirmDialog";
 import {
@@ -118,7 +119,7 @@ export function CallDetailPage() {
   const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
 
   // Stitch workspace view toggles & search
-  const [stageTab, setStageTab] = useState<"transcript" | "summary">("transcript");
+  const [stageTab, setStageTab] = useState<"transcript" | "summary" | "outcomes">("transcript");
   const [rightTab, setRightTab] = useState<"highlights" | "comments">("highlights");
   const [expanded, setExpanded] = useState(false);
   const [transcriptQuery, setTranscriptQuery] = useState("");
@@ -130,6 +131,7 @@ export function CallDetailPage() {
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState<number | null>(null);
   const [speedIdx, setSpeedIdx] = useState(0);
+  const [mediaError, setMediaError] = useState("");
 
   // Selection & comments
   const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
@@ -161,6 +163,8 @@ export function CallDetailPage() {
   const segRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const clipEndRef = useRef<number | null>(null);
   const pollRef = useRef<number | null>(null);
+  const requestEpoch = useRef(0);
+  const pendingSeekRef = useRef<number | null>(null);
   const deepLinkedRef = useRef<string | null>(null);
 
   const syncFromCall = useCallback((loaded: CallDetail) => {
@@ -175,12 +179,14 @@ export function CallDetailPage() {
 
   const loadCall = useCallback(async () => {
     if (!id) return;
+    const epoch = ++requestEpoch.current;
     if (pollRef.current !== null) {
       window.clearTimeout(pollRef.current);
       pollRef.current = null;
     }
     try {
       const loaded = await api.getCall(id);
+      if (requestEpoch.current !== epoch) return;
       syncFromCall(loaded);
       setError(null);
       if (loaded.status === "queued" || loaded.status === "processing") {
@@ -189,6 +195,7 @@ export function CallDetailPage() {
         }, 4000);
       }
     } catch (err) {
+      if (requestEpoch.current !== epoch) return;
       if (!handleAuthError(err)) {
         setError(err instanceof Error ? err.message : "Failed to load call");
       }
@@ -197,7 +204,15 @@ export function CallDetailPage() {
 
   useEffect(() => {
     deepLinkedRef.current = null;
+    pendingSeekRef.current = null;
+    clipEndRef.current = null;
+    setStageTab("transcript");
+    setMediaError("");
+    setCall(null);
+    setError(null);
     setSel(null);
+    setNoteBody("");
+    setRailNoteBody("");
     setHitSegId(null);
     setPendingEvidenceJump(null);
     setFuDraft(null);
@@ -210,6 +225,7 @@ export function CallDetailPage() {
     setMediaDuration(null);
     void loadCall();
     return () => {
+      ++requestEpoch.current;
       if (pollRef.current !== null) {
         window.clearTimeout(pollRef.current);
         pollRef.current = null;
@@ -227,6 +243,8 @@ export function CallDetailPage() {
   }, [handleAuthError]);
 
   const jump = useCallback((segId: number, startSeconds: number, play = true, scroll = true) => {
+    if (!Number.isFinite(startSeconds) || startSeconds < 0) return;
+    setMediaError("");
     setHitSegId(segId);
     setStageTab("transcript");
     setCurrentTime(startSeconds);
@@ -236,11 +254,20 @@ export function CallDetailPage() {
     }
     const audio = audioRef.current;
     if (audio) {
-      audio.currentTime = startSeconds;
+      // Set the desired start immediately for browsers that support pre-metadata
+      // seeks; retry when metadata arrives so the exact cited position wins.
+      if (Number.isFinite(audio.duration) && startSeconds > audio.duration) {
+        setMediaError("The recording does not reach this transcript timestamp. Review the line instead.");
+        pendingSeekRef.current = null;
+        return;
+      }
+      pendingSeekRef.current = audio.readyState === 0 ? startSeconds : null;
+      try { audio.currentTime = startSeconds; }
+      catch { pendingSeekRef.current = startSeconds; }
       if (play && typeof audio.play === "function") {
         const res = audio.play();
         if (res && typeof res.catch === "function") {
-          void res.catch(() => {});
+          void res.catch(() => setMediaError("Playback could not start. Use Play recording to retry."));
         }
       }
     }
@@ -280,8 +307,13 @@ export function CallDetailPage() {
   const selectRange = (from: number | null, to = from) => {
     if (from === null || to === null) {
       setSel(null);
+      setNoteBody("");
       setSelMsg({ text: "", isError: false });
       setFallbackClipUrl(null);
+      return;
+    }
+    if (noteBody.trim() && sel && (Math.min(from, to) !== sel.from || Math.max(from, to) !== sel.to)) {
+      setSelMsg({ text: "Save or clear the unsaved comment before changing the selected evidence.", isError: true });
       return;
     }
     setSel({ from: Math.min(from, to), to: Math.max(from, to) });
@@ -368,7 +400,7 @@ export function CallDetailPage() {
       </>
     );
   }
-  if (!call) return <p className="meta">Loading…</p>;
+  if (!call || call.id !== id) return <p className="meta" role="status">Loading…</p>;
 
   const gaps = call.unclear_audio ?? [];
   const partialTranscript = call.transcription_status === "partial" || gaps.length > 0;
@@ -724,7 +756,7 @@ export function CallDetailPage() {
             </div>
             {partialTranscript && <div className="partial-transcript-notice" role="status">
               <strong>Partial transcript</strong>
-              <p>{gaps.length} unclear {gaps.length === 1 ? "interval" : "intervals"}. Uncertain words were not guessed. Select a marker to listen to the original audio.</p>
+              <p>{gaps.length} unclear {gaps.length === 1 ? "interval" : "intervals"}. Uncertain words were not guessed. {stageTab === "outcomes" ? "Review remains incomplete." : "Select a marker to listen to the original audio."}</p>
             </div>}
             <div className="stage-head no-print">
               <div className="seg-ctl" role="group" aria-label="Stage view">
@@ -734,6 +766,13 @@ export function CallDetailPage() {
                   onClick={() => setStageTab("transcript")}
                 >
                   Transcript
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={stageTab === "outcomes"}
+                  onClick={() => setStageTab("outcomes")}
+                >
+                  Outcomes
                 </button>
                 <button
                   type="button"
@@ -754,7 +793,7 @@ export function CallDetailPage() {
               </button>
             </div>
 
-            <div className="search-box no-print">
+            {stageTab !== "outcomes" && <div className="search-box no-print">
               <SearchIcon />
               <input
                 type="search"
@@ -763,9 +802,9 @@ export function CallDetailPage() {
                 value={transcriptQuery}
                 onChange={(e) => setTranscriptQuery(e.target.value)}
               />
-            </div>
+            </div>}
 
-            {sel && selStartSegment && selEndSegment && (
+            {stageTab !== "outcomes" && sel && selStartSegment && selEndSegment && (
               <div className="selbar no-print">
                 <div className="row-actions" style={{ marginTop: 0 }}>
                   <span className="meta">
@@ -774,7 +813,7 @@ export function CallDetailPage() {
                       : `Lines ${fmtTime(selStartSegment.start_s)}–${fmtTime(selEndSegment.start_s)}`}
                   </span>
                   <span className="spacer" />
-                  <button type="button" className="link" onClick={() => selectRange(null)}>
+                  <button type="button" className="link" title="Clear selection and unsaved comment" onClick={() => selectRange(null)}>
                     Clear
                   </button>
                 </div>
@@ -819,7 +858,26 @@ export function CallDetailPage() {
               </div>
             )}
 
-            {stageTab === "summary" ? (
+            {stageTab === "outcomes" ? <ReviewOutcomes
+              result={call.review_cues}
+              segments={call.segments}
+              hasRecording={Boolean(call.recording_link)}
+              partial={partialTranscript}
+              unverified={unverifiedSpeakers}
+              onTranscript={() => setStageTab("transcript")}
+              onReview={segment => {
+                if (noteBody.trim() && sel && sel.from !== segment.id) {
+                  setStageTab("transcript");
+                  setSelMsg({ text: "Save or clear the unsaved comment before changing the selected evidence.", isError: true });
+                  return;
+                }
+                setTranscriptQuery("");
+                selectRange(segment.id);
+                clipEndRef.current = null;
+                jump(segment.id, segment.start_s, Boolean(call.recording_link), false);
+                setPendingEvidenceJump(segment.id);
+              }}
+            /> : stageTab === "summary" ? (
               <div className="summary-preview">
                 <h3>
                   <SparklesIcon /> {partialTranscript ? "Transcript status" : "AI Call Summary"}
@@ -835,7 +893,7 @@ export function CallDetailPage() {
                     if (row.kind === "gap") return <div key={`gap-${row.index}`} className="seg-card unclear-audio-card" role="note">
                       <div className="seg-card-top">
                         <button type="button" className="ts" aria-label={`Listen to unclear audio at ${preciseTime(row.gap.start_s)}`} disabled={!call.recording_link}
-                          onClick={() => { selectRange(null); jump(-1,row.gap.start_s,true,false); }}>{preciseTime(row.gap.start_s)} – {preciseTime(row.gap.end_s)}</button>
+                          onClick={() => { if (!noteBody.trim()) selectRange(null); jump(-1,row.gap.start_s,true,false); }}>{preciseTime(row.gap.start_s)} – {preciseTime(row.gap.end_s)}</button>
                         <strong>Unclear audio</strong>
                       </div>
                       <div className="seg-body">[Untranscribed interval — listen to the recording]</div>
@@ -920,10 +978,24 @@ export function CallDetailPage() {
                     preload="metadata"
                     src={apiUrl(call.recording_link)}
                     onLoadedMetadata={() => {
-                      const d = audioRef.current?.duration;
+                      const audio = audioRef.current;
+                      if (!audio) return;
+                      const d = audio.duration;
                       if (d && Number.isFinite(d)) setMediaDuration(d);
+                      const pending = pendingSeekRef.current;
+                      pendingSeekRef.current = null;
+                      if (pending !== null) {
+                        if (Number.isFinite(d) && pending > d) {
+                          audio.pause();
+                          setMediaError("The recording does not reach this transcript timestamp. Review the line instead.");
+                        } else {
+                          try { audio.currentTime = pending; }
+                          catch { setMediaError("Couldn't seek to this timestamp. Use the timeline to retry."); }
+                        }
+                      }
                     }}
-                    onPlay={() => setPlaying(true)}
+                    onError={() => { setPlaying(false); setMediaError("Original audio is unavailable. You can still review the transcript."); }}
+                    onPlay={() => { setPlaying(true); setMediaError(""); }}
                     onPause={() => setPlaying(false)}
                     onEnded={() => setPlaying(false)}
                     onTimeUpdate={() => {
@@ -938,6 +1010,7 @@ export function CallDetailPage() {
                   />
                 )}
 
+                {mediaError && <p className="error" role="alert">{mediaError}</p>}
                 <div className="player-controls">
                   <button
                     type="button"
