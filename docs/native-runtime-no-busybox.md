@@ -42,9 +42,13 @@ security or release authorization criterion changes.
   Calibration TS3003a, 120s: 28.92% chronological WER and 74.07% overlapping-word
   recall, unchanged from #97's exact prior native diagnostic. IS1009b high-overlap
   window, 120s: 30.29% WER, 48.16% overlap recall, 89.77% nonoverlap recall,
-  also identical to the prior native diagnostic. Both valid complete responses,
-  no rejected or unclear intervals. This is diagnostic evidence only, not
-  proof of sufficient meeting or overlapping-speech quality.
+  also identical to the prior native diagnostic. TS3003b no-overlap: 20.14%
+  WER and 80.92% word recall; ES2004b natural: 20.70% WER and 81.82% overlap
+  recall. Three held-out windows (1087 reference words, 267 overlapped):
+  25.39% chronological WER, 50.94% overlap recall, 84.15% nonoverlap recall,
+  all equal to the prior #97 single-stream candidate. All four valid complete
+  responses, no rejected or unclear intervals. This is diagnostic evidence
+  only, not proof of sufficient meeting or overlapping-speech quality.
 
 The exact CI-built app/native image pair still needs all of the original
 workflow, security, actual upload/worker/playback, long recording, rollback,
