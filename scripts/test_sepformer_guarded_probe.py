@@ -6,6 +6,7 @@ import unittest
 import tempfile
 import hashlib
 import wave
+import json
 m=runpy.run_path(str(Path(__file__).resolve().parents[1]/"experiments/sepformer-whamr16k/guarded_probe.py"))
 IMAGE="sha256:"+"1"*64
 NOW=datetime(2027,1,1,12,tzinfo=timezone.utc)
@@ -37,6 +38,25 @@ class GuardedProbe(unittest.TestCase):
         self.assertEqual(m["validate_osv"](v,{"results":[{},{}]})["advisory_matches"],0)
         for response in ({"results":[{}]}, {"results":[{"vulns":[{"id":"TEST"}]},{}]}):
             with self.assertRaises(ValueError):m["validate_osv"](v,response)
+    def test_image_config_and_exact_installed_code(self):
+        config={"Entrypoint":["python","-B","/opt/sep/separator.py"],"User":"65532:65532","Cmd":None,
+          "Env":["PYTHONPATH=/opt/sep/site","PYTHONNOUSERSITE=1","PYTHONDONTWRITEBYTECODE=1",
+            "HF_HUB_OFFLINE=1","HF_DATASETS_OFFLINE=1","TRANSFORMERS_OFFLINE=1","HOME=/tmp",
+            "OMP_NUM_THREADS=2","MKL_NUM_THREADS=2","OPENBLAS_NUM_THREADS=2"]}
+        m["validate_image_config"](config)
+        for patch in ({"User":"root"},{"Entrypoint":["python","different.py"]},{"Cmd":["--other"]},
+          {"Env":config["Env"]+["PYTHONPATH=/other"]},{"Env":config["Env"]+["LD_PRELOAD=/bad.so"]}):
+            with self.assertRaises(ValueError):m["validate_image_config"](dict(config,**patch))
+        versions=json.loads((m["HERE"]/"versions.json").read_text())
+        source=m["source_manifest"]()
+        receipt={"packages":[[name,version+("+cpu" if name in ("torch","torchaudio") else "")] for name,version in versions.items()],
+                 "file_sha256":{k:source[k] for k in m["IMAGE_FILES"]}}
+        self.assertEqual(m["validate_installed"](versions,receipt),source)
+        for change in ({"file_sha256":dict(receipt["file_sha256"],**{"separator.py":"0"*64})},
+            {"packages":receipt["packages"]+[receipt["packages"][0]]},
+            {"packages":[[k,v+"+other"] if k=="numpy" else [k,v] for k,v in receipt["packages"]]}):
+            with self.assertRaises(ValueError):m["validate_installed"](versions,dict(receipt,**change))
+
     def test_calibration_resource_and_stream_digest(self):
         with tempfile.TemporaryDirectory() as d:
             out=Path(d)

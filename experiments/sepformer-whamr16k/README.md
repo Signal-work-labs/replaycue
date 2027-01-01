@@ -35,6 +35,51 @@ environment to build a source-verified fixed-window ONNX graph, then native
 ONNX Runtime inference under the existing app security gates. No such
 conversion environment or ONNX graph has been qualified here.
 
+## Additional ARM64 base screening (1 January 2027, 18:25 UTC)
+
+The current official Wolfi ARM64 APK index still ends at sqlite-libs
+3.55.0-r0. The newly patched Alpine SQLite package is musl-based and is not
+a supported replacement for Wolfi's glibc Python dependency or the locked
+manylinux wheels. Two other official CPython 3.12 base images were screened
+with the same fresh Grype 0.124.0 database (built 06:21:09 UTC) and unchanged
+medium+ gate:
+
+| Official ARM64 base | Evidence | Result |
+|---|---|---|
+| Docker Hardened Image `dhi.io/python:3.12-debian13`, manifest `466580a4…`, exact local config `50ecc040…` | Exact local image; actual guarded scan-only execution refused it | 3 high + 56 medium matches, including DHI advisory for OpenSSL CVE-2026-72896; no inference |
+| Red Hat `ubi9/python-312`, manifest `35488327…`, image config `15cf47ce…` | Direct immutable registry base screen after local Docker export ran out of space | 112 high + 1299 medium matches; no local exact-image qualification and no inference |
+
+These are package/advisory match counts, not unique CVEs. The latter registry
+screen is sufficient to reject the base but **cannot** substitute for a local
+exact-image pass. `alternative-base-evidence.json` records the full digests,
+counts and selected high advisory examples. No image pruning, weakened scan,
+production action or third-party ONNX graph execution was performed. Public
+third-party ONNX repackagings of the official SepFormer weights are not a
+source-equivalent graph proof; author-supplied parity claims alone are not
+independent qualification.
+
+### SQLite-free signed-source feasibility screen
+
+The latest stable [CPython 3.15.3 release](https://www.python.org/downloads/release/python-3153/) provides an official source SHA-256, Sigstore bundle and SPDX. The archive matched published `56662f9…`. The PSF-documented [Sigstore identity verification](https://www.python.org/downloads/metadata/sigstore/) for `hugo@python.org` and the GitHub OAuth issuer succeeded using the offline signed bundle. The online TUF refresh failed certificate verification; no TLS or signature check was disabled. The official SPDX was scanned without filtering under the same fresh Grype medium+ gate: 5 high and 8 medium package/advisory matches. **Five medium findings apply directly to CPython 3.15.3** (`CVE-2026-107784`, `CVE-2026-147483`, `CVE-2026-115559`, `CVE-2026-116566`, `CVE-2026-115791`), with scanner fix version 3.16.0. The additional bundled source components in that SPDX are not a claim that every component would be part of a final runtime. Even a source build that excludes `_sqlite3`, uses system Expat, and omits ensurepip cannot remove the interpreter findings by changing the optional SQLite configuration. A current upstream branch might contain backports, but it would need independently verified provenance, genuine package/SBOM identity, and a passing unmodified scan; changing or masking package version records would not qualify it.
+
+The current Wolfi aarch64 package index shows `python-3.15-runtime` version `3.15.3_git20270101-r0` requiring `python-3.15-base` at that version, which in turn declares `so:libsqlite3.so.0`; the latest SQLite package remains 3.55.0-r0. Removing that library from the signed Python package would violate its dependency metadata. The official PyTorch CPU index contains Torch 2.16.0+cpu ARM64 cp315 and Torchaudio 2.11.1+cpu py3-none ARM64 wheels, but no ARM64 cp316 Torch wheel. 3.16 is not yet a stable release and the full 3.15 wheel closure would require a new independently audited lock; do not reuse cp312 wheels. Static inspection of the installed previously locked closure found FileLock's SQLite-specific read/write locks load lazily and handle missing SQLite, and Torch's Python-level `sqlite3` import in legacy nvprof parsing. This is encouraging but is not a full dependency or actual import test.
+
+`cpython-source-evidence.json` records verified archive/bundle/SPDX and package index digests, scanner findings and the decision to stop before compilation or inference. No secure source-built runtime was constructed or qualified. The existing strict gate and user-facing worker hold remain unchanged.
+
+### Exact-image evidence binding
+
+The calibration evidence v2 now binds the reviewed separator source and
+version file bytes from the scanned image, the complete exact installed
+package version list, and checkout digests for the lock, Dockerfile, guard and
+scorer. It rejects an unexpected entrypoint, root user, environment override,
+duplicate packages or altered source. The scorer independently repeats the
+strict exact separator-image Grype scan and installed closure/OSV audit in
+addition to the existing native ASR scan and recomputes the output receipt.
+It refuses stale/altered/legacy receipts or missing exact local separator
+images before any separated-stream ASR. This does not prove model accuracy;
+no actual separation was possible on any blocked base. Once a compatible
+runtime qualifies, generate a fresh v2 receipt (old receipts are rejected).
+
 ## Pinned model provenance
 
 Official [SpeechBrain model revision 21a5b500](https://huggingface.co/speechbrain/sepformer-whamr16k/tree/21a5b500c6f52fddc387c5d9e5fb13ffd6f039c5),
@@ -138,8 +183,8 @@ python3 -B score_calibration.py \
   --calibration-out /public/calibration-output
 ```
 
-The scorer verifies the exact #93 native ARM64 image with a new strict
-scan, pinned model/VAD hashes, current separation evidence, stream lengths/
+The scorer repeats the exact separator-image scan and closure/source audit and
+verifies the exact #93 native ARM64 image with a new strict scan, pinned model/VAD hashes, current separation evidence, stream lengths/
 digests, current wire and timestamp guards, and compares both raw and the
 #97 conservative exact-acoustic-deduplicated views. It reports possible
 near-time duplicates without deleting distinct acoustics. The pre-registered
