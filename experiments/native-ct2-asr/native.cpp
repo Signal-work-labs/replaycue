@@ -240,7 +240,7 @@ void verify(const fs::path& file, const std::string& expected, size_t maximum) {
   require(!fs::is_symlink(file) && fs::is_regular_file(file) &&
               fs::file_size(file) > 0 && fs::file_size(file) <= maximum,
           "invalid model file");
-  auto result = child({"/bin/busybox", "sha256sum", file.string()}, 60, 4096);
+  auto result = child({"/usr/bin/sha256sum", file.string()}, 60, 4096);
   require(result.size() >= 65 && result.substr(0, 64) == expected &&
               result[64] == ' ',
           "model hash mismatch");

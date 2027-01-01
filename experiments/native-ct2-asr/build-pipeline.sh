@@ -23,7 +23,8 @@ docker build --platform linux/arm64 --label "org.opencontainers.image.revision=$
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges replaycue-native-pipeline:local sh -ec '
   /lib/ld-linux-aarch64.so.1 --list /usr/local/bin/native-asr
   /lib/ld-linux-aarch64.so.1 --list /usr/local/bin/replaycue-audio-decode
-  if command -v python || command -v python3 || apk info -e sqlite-libs; then exit 1; fi
+  if [ ! -x /usr/bin/sha256sum ] || [ -e /bin/busybox ]; then exit 1; fi
+  if command -v python || command -v python3 || apk info -e sqlite-libs || apk info -e busybox; then exit 1; fi
 ' > links.txt
 if grep -Ei 'libsqlite|libpython|libav(codec|format|util|filter|device)|libsw(resample|scale)|ffmpeg|not found' links.txt; then exit 1; fi
 docker image inspect replaycue-native-pipeline:local --format '{{.Id}} {{.Architecture}} {{.Size}}'
