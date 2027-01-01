@@ -206,6 +206,19 @@ export interface CallSummary {
   medium_count: number;
 }
 
+export type ReviewCueKind = "decision" | "follow_up";
+export interface ReviewCue {
+  kind: ReviewCueKind;
+  segment_id: number;
+  start_s: number;
+  phrase: string;
+}
+export interface ReviewCues {
+  cues: ReviewCue[];
+  counts: Record<ReviewCueKind, number>;
+  limit_per_kind: number;
+}
+
 export interface CallDetail {
   id: string;
   call_id: string | null;
@@ -226,6 +239,7 @@ export interface CallDetail {
   stats: CallStats | { speaker_attribution: "unverified"; transcription_status?: "partial"; unclear_audio?: { start_s: number; end_s: number }[] } | null;
   playbook_reviews?: PlaybookReview[];
   insights: InsightItem[];
+  review_cues?: ReviewCues | null;
   segments: SegmentItem[];
   comments: CommentItem[];
   trackers: TrackerMatch[];

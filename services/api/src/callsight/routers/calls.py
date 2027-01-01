@@ -21,6 +21,7 @@ from ..config import Settings
 from ..deps import database_url, hubspot_token, require_admin, require_export, require_ingest, require_key, require_read, require_workspace
 from ..models import Transcript, UNVERIFIED_SPEAKER
 from ..recordings import AUDIO_TYPES
+from ..review_cues import review_cues
 from ..schemas import AnalyzeRequest, CallDeal, CommentIn, PlaybookReviewUpdate, SpeakerUpdate
 from ..service import analyze_text_with_transcript, analyze_transcript
 
@@ -258,8 +259,10 @@ def list_calls(
 
 
 @router.get("/calls/{call_id}")
-def get_call(call_id: UUID, principal: Principal = Depends(require_read)) -> dict:
-    """Return full call details, transcript segments, insights, trackers, and comments."""
+def get_call(call_id: UUID, principal: Principal = Depends(require_read), response: Response = None) -> dict:
+    """Return authorized call details without allowing a cache to retain transcript evidence."""
+    if response is not None:
+        response.headers["Cache-Control"] = "private, no-store"
     settings = Settings.from_env()
     with store.connect(database_url(settings)) as conn:
         call = store.get_call(conn, principal.org_id, call_id)
@@ -267,6 +270,9 @@ def get_call(call_id: UUID, principal: Principal = Depends(require_read)) -> dic
             raise HTTPException(status_code=404, detail="Call not found")
         call["trackers"] = trackers.matches(store.org_trackers(conn, principal.org_id), call["segments"])
         store.audit(conn, principal.org_id, principal.actor, "call.read", str(call_id))
+    # Read-only cues derive from this exact authorized transcript snapshot, not
+    # previously generated sales insights or speaker labels.
+    call["review_cues"] = review_cues(call["segments"]) if call["status"] == "done" else None
     call["recording_link"] = None
     if call["has_recording"]:
         if principal.session_id:
