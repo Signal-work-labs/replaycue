@@ -1,0 +1,96 @@
+{
+  "schema": "replaycue-sepformer-cpython-source-screen-v1",
+  "checked_at_utc": "2027-01-01T18:30:36+00:00",
+  "release_qualified": false,
+  "deployment_authorized": false,
+  "source_build_attempted": false,
+  "model_imported": false,
+  "model_inference_executed": false,
+  "source": {
+    "version": "3.15.3",
+    "release_url": "https://www.python.org/downloads/release/python-3153/",
+    "archive_sha256": "56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8",
+    "archive_published_sha256_match": true,
+    "sigstore_bundle_sha256": "a508ff9899e81d78cdda4f7c82751bb126b7cbcf7a2bcbf3e2149f79106d1fb5",
+    "official_spdx_sha256": "34a99278919977d2b6414dc5b821241aeac6b65ced2f083d3b892cb5911b3de9",
+    "signer": "hugo@python.org",
+    "oidc_issuer": "https://github.com/login/oauth",
+    "signature_verified": true,
+    "verifier_version": "4.5.1",
+    "verifier_lock_sha256": "6c3cdeaddf7efa825d2422ab51a2a938f4355e42d7e8736117d3d5e7218e5dca",
+    "verification_mode": "PSF-documented offline Sigstore bundle; online TUF refresh failed TLS certificate verification, no TLS or signature checks disabled"
+  },
+  "grype": {
+    "version": "0.124.0",
+    "db_built": "2027-01-01T06:21:09Z",
+    "source_type": "sbom-file",
+    "scanner_exit": 2,
+    "severity_matches": {
+      "High": 5,
+      "Medium": 8,
+      "Low": 3,
+      "Negligible": 1
+    },
+    "cpython_medium_high_critical": [
+      {
+        "id": "CVE-2026-107784",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ]
+      },
+      {
+        "id": "CVE-2026-147483",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ]
+      },
+      {
+        "id": "CVE-2026-115559",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ]
+      },
+      {
+        "id": "CVE-2026-116566",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ]
+      },
+      {
+        "id": "CVE-2026-115791",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ]
+      }
+    ],
+    "gate_passed": false
+  },
+  "wolfi_arm64_index": {
+    "url": "https://packages.wolfi.dev/os/aarch64/APKINDEX.tar.gz",
+    "sha256": "90f18c0dc5c719397d2d770fd7ba9adf62b8b5ee2d3da8c8a1cf97dd578ddf9d",
+    "python_runtime": "3.15.3_git20270101-r0",
+    "runtime_requires": "python-3.15-base=3.15.3_git20270101-r0",
+    "base_requires": "so:libsqlite3.so.0",
+    "latest_sqlite_libs": "3.55.0-r0"
+  },
+  "official_pytorch_index": {
+    "torch_index_sha256": "9e311c545c771f80c99ef9c65eb13993ae526a68248965463f2e94540b4d3350",
+    "torchaudio_index_sha256": "242ed88276527131f872ae5bd0d93a006809662180836987c93d44c9e97be47e",
+    "torch_version": "2.16.0+cpu",
+    "torch_cp315_arm64_sha256": "7be3ae781359c891b7a4c9566c0e623de8bc6d98817e67a8a0dfc2a39a7cd000",
+    "torch_cp316_arm64_available": false,
+    "torchaudio_version": "2.11.1+cpu",
+    "torchaudio_py3_arm64_sha256": "684d418d5aa2c98a8dff9a4e8911825da1109cda9b9e757eaf58ff9428c4577b",
+    "new_closure_qualified": false
+  },
+  "static_optional_sqlite_observations": {
+    "filelock_4.7.0": "SQLite-specific locks lazy-load; ImportError for missing sqlite3/_sqlite3 handled; regular FileLock distinct",
+    "torch_2.16.0": "Observed Python sqlite3 import in legacy _parse_nvprof_trace; this is not proof of complete dependency or runtime compatibility"
+  },
+  "decision": "Stop before source build or model import. Removing SQLite cannot eliminate direct interpreter findings; exact released source, real metadata, all runtime and Python packages must pass strict medium+ scan. No version spoof, package stripping, advisory exclusions or gate weakening."
+}

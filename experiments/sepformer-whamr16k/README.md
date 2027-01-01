@@ -58,6 +58,14 @@ third-party ONNX repackagings of the official SepFormer weights are not a
 source-equivalent graph proof; author-supplied parity claims alone are not
 independent qualification.
 
+### SQLite-free signed-source feasibility screen
+
+The latest stable [CPython 3.15.3 release](https://www.python.org/downloads/release/python-3153/) provides an official source SHA-256, Sigstore bundle and SPDX. The archive matched published `56662f9…`. The PSF-documented [Sigstore identity verification](https://www.python.org/downloads/metadata/sigstore/) for `hugo@python.org` and the GitHub OAuth issuer succeeded using the offline signed bundle. The online TUF refresh failed certificate verification; no TLS or signature check was disabled. The official SPDX was scanned without filtering under the same fresh Grype medium+ gate: 5 high and 8 medium package/advisory matches. **Five medium findings apply directly to CPython 3.15.3** (`CVE-2026-107784`, `CVE-2026-147483`, `CVE-2026-115559`, `CVE-2026-116566`, `CVE-2026-115791`), with scanner fix version 3.16.0. The additional bundled source components in that SPDX are not a claim that every component would be part of a final runtime. Even a source build that excludes `_sqlite3`, uses system Expat, and omits ensurepip cannot remove the interpreter findings by changing the optional SQLite configuration. A current upstream branch might contain backports, but it would need independently verified provenance, genuine package/SBOM identity, and a passing unmodified scan; changing or masking package version records would not qualify it.
+
+The current Wolfi aarch64 package index shows `python-3.15-runtime` version `3.15.3_git20270101-r0` requiring `python-3.15-base` at that version, which in turn declares `so:libsqlite3.so.0`; the latest SQLite package remains 3.55.0-r0. Removing that library from the signed Python package would violate its dependency metadata. The official PyTorch CPU index contains Torch 2.16.0+cpu ARM64 cp315 and Torchaudio 2.11.1+cpu py3-none ARM64 wheels, but no ARM64 cp316 Torch wheel. 3.16 is not yet a stable release and the full 3.15 wheel closure would require a new independently audited lock; do not reuse cp312 wheels. Static inspection of the installed previously locked closure found FileLock's SQLite-specific read/write locks load lazily and handle missing SQLite, and Torch's Python-level `sqlite3` import in legacy nvprof parsing. This is encouraging but is not a full dependency or actual import test.
+
+`cpython-source-evidence.json` records verified archive/bundle/SPDX and package index digests, scanner findings and the decision to stop before compilation or inference. No secure source-built runtime was constructed or qualified. The existing strict gate and user-facing worker hold remain unchanged.
+
 ### Exact-image evidence binding
 
 The calibration evidence v2 now binds the reviewed separator source and
