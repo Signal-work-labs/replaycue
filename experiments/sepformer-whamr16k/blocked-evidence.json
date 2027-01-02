@@ -1,0 +1,1653 @@
+{
+  "schema": "replaycue-sepformer-blocked-research-v1",
+  "checked_on": "2027-01-01",
+  "release_qualified": false,
+  "model_inference_executed": false,
+  "model_revision": "21a5b500c6f52fddc387c5d9e5fb13ffd6f039c5",
+  "model_card_license": "apache-2.0",
+  "training_source_revision": "fc2eabb7416b0ae68b3baaadb39972ea1d153985",
+  "installed_lock_sha256": "c7aec4139ac5a6d68ce01b086bd6e54217dce9c693903f1746bf62146d47f615",
+  "osv_public_packages_audited": 39,
+  "osv_advisories": 0,
+  "pip_check_passed": true,
+  "grype_version": "0.124.0",
+  "grype_archive_sha256": "0b7a3ebc5060c8b5d45c3f888c8d51c7d07b722326618c4bd3b1cfcffc5ed2e8",
+  "grype_local_binary_sha256": "f2fb53edfb29b781027b92db2d2b9299926d39c04b3dda6f683047dc0f34e388",
+  "grype_db_built": "2027-01-01T06:21:09Z",
+  "debian_research_image": {
+    "image_id": "sha256:fff67d17432f89e55a13e587bff62533e6314bec300dec9fc0f9a276a20fda1f",
+    "manifest_digest": "sha256:012c310d56822964d6cbc31431b52cffffcaa649199efdbfbadf442092c33563",
+    "severity_counts": {
+      "High": 68,
+      "Medium": 120,
+      "Critical": 2,
+      "Negligible": 55,
+      "Low": 14,
+      "Unknown": 16
+    },
+    "advisories_medium_high_critical": [
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119586",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-107784",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-148636",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-151129",
+        "severity": "Critical",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-151128",
+        "severity": "Critical",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-133887",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-133887",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-133887",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-147483",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-120664",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-120664",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-120664",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "gcc-14-base",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-95619",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libgcc-s1",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-95619",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libstdc++6",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-95619",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2025-12781",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.13.10",
+          "3.14.1",
+          "3.15.0a2"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-154740",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-72896",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-72896",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-72896",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-82560",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-121481",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-121481",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-121481",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-9538",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libncursesw6",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-69720",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libtinfo6",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-69720",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "ncurses-base",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-69720",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "ncurses-bin",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-69720",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "pip",
+        "version": "25.0.1",
+        "id": "GHSA-4xh5-x5gv-qwph",
+        "severity": "Medium",
+        "fix_versions": [
+          "25.3"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "gcc-14-base",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-114691",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libgcc-s1",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-114691",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libstdc++6",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-114691",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "gcc-14-base",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-102010",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libgcc-s1",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-102010",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libstdc++6",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-102010",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-154739",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-162442",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119378",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "tar",
+        "version": "1.35+dfsg-3.1",
+        "id": "CVE-2026-5704",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119374",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "bsdutils",
+        "version": "1:2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libblkid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "liblastlog2-2",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libmount1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsmartcols1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libuuid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "login",
+        "version": "1:4.16.0-2+really2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "mount",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "util-linux",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-3184",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-40558",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-136763",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-136763",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-136763",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-162307",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119373",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2025-15366",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.13.15",
+          "3.14.7",
+          "3.15.0a6"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119591",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libc-bin",
+        "version": "2.41-12+deb13u6",
+        "id": "CVE-2026-146837",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libc6",
+        "version": "2.41-12+deb13u6",
+        "id": "CVE-2026-146837",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159454",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-107495",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-107495",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-107495",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159504",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159452",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2025-15367",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.15.0a6"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119379",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-154742",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159457",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119375",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159451",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119376",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159502",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159449",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libpam-modules",
+        "version": "1.7.0-5",
+        "id": "CVE-2026-54411",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libpam-modules-bin",
+        "version": "1.7.0-5",
+        "id": "CVE-2026-54411",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libpam-runtime",
+        "version": "1.7.0-5",
+        "id": "CVE-2026-54411",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libpam0g",
+        "version": "1.7.0-5",
+        "id": "CVE-2026-54411",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159445",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159448",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156328",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156329",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-162672",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "libssl3t64",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-95690",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-95690",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "openssl-provider-legacy",
+        "version": "3.5.10-1~deb13u1",
+        "id": "CVE-2026-95690",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156332",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "bsdutils",
+        "version": "1:2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libblkid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "liblastlog2-2",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libmount1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsmartcols1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libuuid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "login",
+        "version": "1:4.16.0-2+really2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "mount",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "util-linux",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78408",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "pip",
+        "version": "25.0.1",
+        "id": "GHSA-wf93-45jw-7689",
+        "severity": "Medium",
+        "fix_versions": [
+          "26.1.2"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-115559",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156334",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-124249",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.14.11",
+          "3.15.3",
+          "3.16.0a2"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "bsdutils",
+        "version": "1:2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libblkid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "liblastlog2-2",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libmount1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsmartcols1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libuuid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "login",
+        "version": "1:4.16.0-2+really2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "mount",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "util-linux",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-76642",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159459",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119371",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "bsdutils",
+        "version": "1:2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libblkid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "liblastlog2-2",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libmount1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsmartcols1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libuuid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "login",
+        "version": "1:4.16.0-2+really2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "mount",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "util-linux",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78409",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156335",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156327",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-161338",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-154741",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159460",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "pip",
+        "version": "25.0.1",
+        "id": "GHSA-qwm4-qh6w-59xr",
+        "severity": "Medium",
+        "fix_versions": [
+          "26.2.0"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-116566",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libc-bin",
+        "version": "2.41-12+deb13u6",
+        "id": "CVE-2026-146838",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libc6",
+        "version": "2.41-12+deb13u6",
+        "id": "CVE-2026-146838",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "bsdutils",
+        "version": "1:2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libblkid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "liblastlog2-2",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libmount1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsmartcols1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libuuid1",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "login",
+        "version": "1:4.16.0-2+really2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "mount",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "util-linux",
+        "version": "2.41.5-0+deb13u1",
+        "id": "CVE-2026-78410",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-6019",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.13.14",
+          "3.14.5rc1",
+          "3.15.0b1"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-145576",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159458",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-152923",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159446",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156330",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156333",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "dpkg",
+        "version": "1.22.22",
+        "id": "CVE-2026-91094",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-156331",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-162306",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-161339",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159447",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "gcc-14-base",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-125709",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libgcc-s1",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-125709",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libstdc++6",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-125709",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159450",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-139842",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-162305",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159455",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libacl1",
+        "version": "2.3.2-2+b1",
+        "id": "CVE-2026-54369",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159456",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-3446",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.13.13",
+          "3.14.4",
+          "3.15.0a8"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "gcc-14-base",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-114690",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libgcc-s1",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-114690",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libstdc++6",
+        "version": "14.2.0-19",
+        "id": "CVE-2026-114690",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-119372",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159503",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libncursesw6",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-6141",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libtinfo6",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-6141",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "ncurses-base",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-6141",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "ncurses-bin",
+        "version": "6.5+20250216-2",
+        "id": "CVE-2025-6141",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-139843",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-162312",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-159453",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "tar",
+        "version": "1.35+dfsg-3.1",
+        "id": "CVE-2026-18508",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "python",
+        "version": "3.12.16",
+        "id": "CVE-2026-115791",
+        "severity": "Medium",
+        "fix_versions": [
+          "3.16.0"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-15534",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsystemd0",
+        "version": "257.13-1~deb13u1",
+        "id": "CVE-2026-15059",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libudev1",
+        "version": "257.13-1~deb13u1",
+        "id": "CVE-2026-15059",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libattr1",
+        "version": "1:2.5.2-3",
+        "id": "CVE-2026-54371",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-139845",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "perl-base",
+        "version": "5.40.1-6+deb13u1",
+        "id": "CVE-2026-139841",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "not-fixed"
+      },
+      {
+        "package": "pip",
+        "version": "25.0.1",
+        "id": "GHSA-58qw-9mgm-455v",
+        "severity": "Medium",
+        "fix_versions": [
+          "26.1"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "pip",
+        "version": "25.0.1",
+        "id": "GHSA-jp4c-xjxw-mgf9",
+        "severity": "Medium",
+        "fix_versions": [
+          "26.1"
+        ],
+        "fix_state": "fixed"
+      },
+      {
+        "package": "libacl1",
+        "version": "2.3.2-2+b1",
+        "id": "CVE-2026-54370",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libbz2-1.0",
+        "version": "1.0.8-6",
+        "id": "CVE-2026-42250",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-50812",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsqlite3-0",
+        "version": "3.46.1-7+deb13u2",
+        "id": "CVE-2026-50813",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "tar",
+        "version": "1.35+dfsg-3.1",
+        "id": "CVE-2026-18477",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libsystemd0",
+        "version": "257.13-1~deb13u1",
+        "id": "CVE-2026-16742",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      },
+      {
+        "package": "libudev1",
+        "version": "257.13-1~deb13u1",
+        "id": "CVE-2026-16742",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": "wont-fix"
+      }
+    ],
+    "gate_passed": false
+  },
+  "minimal_wolfi_python_base": {
+    "image_id": "sha256:4dd849f0703f2e9582305734c658b0d768fcf60f06f9525d315ce52a2f304db8",
+    "manifest_digest": "sha256:aaa1a367fa0d1c3ea3fdc2f0a5793e338767d68e84779495102b2b075413b79d",
+    "severity_counts": {
+      "High": 2,
+      "Medium": 3
+    },
+    "advisories_medium_high_critical": [
+      {
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "id": "CVE-2026-154740",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": ""
+      },
+      {
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "id": "CVE-2026-154739",
+        "severity": "High",
+        "fix_versions": [],
+        "fix_state": ""
+      },
+      {
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "id": "CVE-2026-154742",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": ""
+      },
+      {
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "id": "CVE-2026-154741",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": ""
+      },
+      {
+        "package": "sqlite-libs",
+        "version": "3.55.0-r0",
+        "id": "CVE-2026-152923",
+        "severity": "Medium",
+        "fix_versions": [],
+        "fix_state": ""
+      }
+    ],
+    "gate_passed": false
+  },
+  "latest_vendor_sqlite": "3.55.0-r0",
+  "vendor_python_requires": "libsqlite3.so.0",
+  "actual_guard_refused": true,
+  "probe_executed": false,
+  "heldout_executed": false,
+  "actual_guard_refused_debian": true,
+  "actual_guard_refused_wolfi_minimal": true,
+  "actual_guard_explicit_empty_user_config": true
+}
