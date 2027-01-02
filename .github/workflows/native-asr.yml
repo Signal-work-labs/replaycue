@@ -184,7 +184,7 @@ jobs:
           python3.12 -m venv "$RUNNER_TEMP/real-conversation"
           python3.12 - <<'PYCODE'
           import json,urllib.request
-          packages=[("voi-oiwer","0.1.5"),("indic-nlp-library","0.92"),("pyarrow","25.0.1"),("numpy","2.5.5")]
+          packages=[("voi-oiwer","0.1.5"),("indic-nlp-library","0.92"),("pyarrow","27.0.0"),("numpy","2.5.5")]
           payload={"queries":[{"package":{"ecosystem":"PyPI","name":name},"version":version} for name,version in packages]}
           req=urllib.request.Request("https://api.osv.dev/v1/querybatch",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
           with urllib.request.urlopen(req,timeout=60) as response: results=json.load(response)["results"]
