@@ -8,14 +8,19 @@ medium-or-higher gate remains unchanged. The source archive supplies only the
 matching public C++ headers for the small application probe.
 
 Run after building the existing ARM64 direct-CT2 experiment and fetching its
-pinned public JFK fixture and English tiny model:
+pinned public JFK fixture and English tiny model. The probe now extends the
+exact native pipeline image, sharing its signed BusyBox-free package closure
+instead of maintaining a second, vulnerable Wolfi base:
 
 ```sh
-bash experiments/native-ct2-asr/test-native.sh replaycue-ct2-experiment /path/to/public-fixtures /path/to/verified/grype
+bash experiments/native-ct2-asr/build-pipeline.sh replaycue-ct2-experiment
+bash experiments/native-ct2-asr/test-native.sh replaycue-ct2-experiment /path/to/public-fixtures /path/to/verified/grype replaycue-native-pipeline:local
 ```
 
 The reference image verifies fixture and model hashes and creates one log-Mel
-tensor. The native image runs generation and alignment on that same tensor and
+tensor. The test verifies the probe image's layer ancestry against the exact local
+pipeline image, then runs and scans the probe by immutable image ID.
+The native image runs generation and alignment on that same tensor and
 must match every token ID and alignment frame exactly. The image must preserve
 the installed APK closure and vendor binary hashes, reject malformed tensors,
 lack Python, SQLite and FFmpeg linkage, and pass the strict Grype gate. Continue
